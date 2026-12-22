@@ -24,7 +24,7 @@
 | 前端 Web / 宣传页界面开发、重构、评审或主题初始化（含 `.tsx`/`.jsx`/`.vue`/`.svelte`/`.html`/`.css`/`.scss` 及 `DESIGN.md`） | [docs/design-rules/01-core-ui-rules.md](docs/design-rules/01-core-ui-rules.md) + [docs/design-rules/DESIGN.md](docs/design-rules/DESIGN.md)（`status: locked` 时生效） | 审美克制、一致性与交互底线；**非桌面端不读 `02`，纯后端/脚本/非 UI 任务严禁加载** |
 | 桌面端软件 / 类原生工作台界面（Electron / Tauri / Web 客户端） | 上述两份 + 叠加 [docs/design-rules/02-desktop-app-rules.md](docs/design-rules/02-desktop-app-rules.md) | 桌面原生骨架、锁定视口独立滚动、紧凑密度与效率交互 |
 | 提交、切分支、合并、发版、热修、回滚 | [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md) | 3+1 分支模型、`--no-ff`、`git revert -m 1`、三大场景命令 |
-| 改版本号、打 Tag、构建产物/镜像、改更新策略、部署、线上核验 | [docs/workflow/release-and-deploy.md](docs/workflow/release-and-deploy.md) | 版本号唯一、端到端发版顺序、线上核验、回滚口径、分组检查清单 |
+| 改版本号、打 Tag、构建产物/镜像、改更新策略、部署、线上核验 | [docs/workflow/release-and-deploy.md](docs/workflow/release-and-deploy.md) | **通用红线已生效（项目专属配置待锁定）**；版本号唯一、端到端发版顺序、线上核验、回滚口径、分组检查清单 |
 | 线上故障需要先止血 | [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md) 场景 3 + [docs/workflow/release-and-deploy.md](docs/workflow/release-and-deploy.md) 回滚口径 | 先切回上一个可用版本止血，再 revert 代码 |
 | 查看 / 新增文档 | [docs/README.md](docs/README.md) | 文档分类、模板冷启动解锁约定与新增登记规则 |
 

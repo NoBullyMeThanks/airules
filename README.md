@@ -37,3 +37,4 @@
 - 本仓库自身同样遵守 [AGENTS.md](./AGENTS.md) 的分支纪律：日常修订与规范迭代在 `dev` 分支进行，经确认后再合入 `main`。
 - 新增子专题文档统一放入 `docs/` 对应子目录，并在 [docs/README.md](./docs/README.md) 中登记；不要将流程细节回写到 [AGENTS.md](./AGENTS.md)。
 - 保持 [AGENTS.md](./AGENTS.md) 与 `docs/` 对本仓库专属工具（如 `DESIGN模板画廊.html`）零耦合，确保复制到任意业务项目后无需额外清理死链。
+- 提交前运行 `node scripts/check-docs.mjs`，校验 Markdown 本地链接与画廊接入指令中的文档路径；校验脚本零依赖且只读。
