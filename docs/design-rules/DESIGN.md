@@ -8,7 +8,10 @@ source: "<自研定义 | 基于某社区 DESIGN.md 裁剪>"
 
 # 项目视觉设计系统规范 (DESIGN.md)
 
-> 本文件为**空白标准模板**（0→1 冷启动填写或从社区 `DESIGN.md` 裁剪精简至约 100–200 行时均建议沿用此结构）。所有 `<...>` 占位符在编写首个正式界面前必须锁定；锁定后全项目严格复用本文件的 Token 与组件规格，严禁单页漂移。
+> **冷启动与外部 `DESIGN.md` 接入协议**：本文件默认以 `status: template`（空白母版）提供，不作为既有规范生效。若仓库尚未建立既有 Design Token，编写首个正式界面前须填写本模板（锁定所有 `<...>` 占位符）或替换为精简后的外部 `DESIGN.md`，并将顶部 `status` 改为 `locked`；锁定后全项目严格复用，严禁单页漂移。复用外部 `DESIGN.md` 时须遵守 3 条约定：
+> 1. **剥离残留并裁剪至约 100–200 行**：删去原产品品牌名、特定营销导航和大段营销文案，仅保留核心色板、表面阶梯、字体栈、间距圆角、核心组件与风格护栏；
+> 2. **补齐中文回退**：在无衬线字体栈的 `sans-serif` 之前补充 `"PingFang SC", "Microsoft YaHei"`（衬线栈在 `serif` 前补充 `"Songti SC", "Noto Serif SC"`），防止 Windows 端回退宋体；
+> 3. **官网模板不撑散工具密度**：用于桌面端或高密度中后台时仅继承色彩、明度阶梯、圆角与字体气质，大留白与超大字号按 [02-desktop-app-rules.md](./02-desktop-app-rules.md) 或 [01-core-ui-rules.md](./01-core-ui-rules.md) 紧凑档位收紧。
 
 ## 1. 视觉定位与氛围
 
@@ -18,7 +21,7 @@ source: "<自研定义 | 基于某社区 DESIGN.md 裁剪>"
 
 ## 2. 色彩系统 (Color Tokens)
 
-> 单页品牌强调色控制在 1–2 种以内；正文与核心控件文字严格满足 WCAG AA（≥ 4.5:1），大标题/图标/输入框边界 ≥ 3:1。
+> 单页品牌强调色控制在 1–2 种以内；正文与核心控件文字严格满足 WCAG AA（≥ 4.5:1），大标题/图标/输入框边界 ≥ 3:1。若项目仅单一视觉模式（`mode: "light"` 或 `"dark"`），锁定时可直接删去未用模式列以保持精简。
 
 ### 2.1 画布与表面阶梯
 
@@ -47,7 +50,7 @@ source: "<自研定义 | 基于某社区 DESIGN.md 裁剪>"
 | `--color-primary-hover` | `<#1D4ED8>` | `<#93C5FD>` | 主按钮悬停态 |
 | `--color-primary-active` | `<#1E40AF>` | `<#3B82F6>` | 主按钮按压态 |
 | `--color-on-primary` | `<#FFFFFF>` | `<#0D0E11>` | 主色背景上的文字/图标色 |
-| `--color-focus-ring` | `<rgba(37,99,235,0.35)>` | `<rgba(96,165,250,0.45)>` | `:focus-visible` 键盘焦点环 |
+| `--color-focus-ring` | `<rgba(37,99,235,0.35)>` | `<rgba(96,165,250,0.45)>` | `:focus-visible` 键盘焦点柔光晕（配合实色 `--color-primary` 边框/轮廓确保焦点清晰） |
 | `--color-success` | `<#15803D>` | `<#4ADE80>` | 成功状态（仅用于反馈，不作装饰） |
 | `--color-warning` | `<#B45309>` | `<#FBBF24>` | 警告/注意状态 |
 | `--color-danger` | `<#C81E1E>` | `<#F87171>` | 错误/破坏性操作 |
@@ -95,8 +98,8 @@ source: "<自研定义 | 基于某社区 DESIGN.md 裁剪>"
   - `Primary`：实心 `--color-primary` + `--color-on-primary`，成套实现 `default / hover / active / focus-visible / disabled`。
   - `Secondary`：表面底色 + `1px` `--color-border-strong` 描边。
   - `Ghost`：透明底色，悬停显现 `--color-surface-2`。
-  - 常用高度：`<常规 Web 36–40px | 桌面端紧凑 28–32px>`。
-- **输入框与表单**：统一圆角 `--radius-sm`、清晰默认边界（对比度 ≥ 3:1）、聚焦显现 `--color-focus-ring`，错误态配 `--color-danger` 描边与内联说明。
+  - 常用高度：`<常规 Web 36–40px（移动端触控热区 ≥ 44px，紧凑场景 ≥ 40px） | 桌面端紧凑 28–32px>`。
+- **输入框与表单**：统一圆角 `--radius-sm`、清晰默认边界（对比度 ≥ 3:1）、聚焦切为 `--color-primary` 边框并呈现 `--color-focus-ring` 焦点光晕，错误态配 `--color-danger` 描边与内联说明。
 - **卡片与面板**：严格统一内边距（`<Web 16–24px | 桌面端 12–16px>`）与圆角阶梯，不混用重阴影与粗边框。
 - **导航与列表选中态**：全应用共用同一套选中高亮语言（`<底色高亮 / 左侧强调条 / 主色文字>`），悬停与选中区分清晰。
 - **图标体系**：唯一指定 `<Lucide / Heroicons / Phosphor 等>`，统一线宽（如 `1.5px`），严禁用系统 Emoji 替代业务图标。
