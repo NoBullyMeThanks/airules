@@ -1,0 +1,6 @@
+#!/bin/sh
+HOOK_DIR=$(cd "$(dirname "$0")" && pwd)
+if command -v cygpath >/dev/null 2>&1; then
+  HOOK_DIR=$(cygpath -w "$HOOK_DIR")
+fi
+exec node "$HOOK_DIR/guard.mjs" commit-msg "$@"
