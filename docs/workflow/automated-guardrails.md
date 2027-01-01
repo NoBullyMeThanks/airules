@@ -23,6 +23,10 @@
 | React `useEffect` 易错用法与状态派生陷阱（`airules-review`） | `react-hooks/exhaustive-deps` + `eslint-plugin-react-you-might-not-need-an-effect` | `pre-commit` / CI |
 | 渲染对比度、移动端防溢出与热区（`01` 第 3 节） | Playwright + `@axe-core/playwright` 扫双模式对比度；移动端断言 `scrollWidth <= innerWidth`、触控热区 ≥ 40/44px | 验收 / CI |
 | 桌面端锁视口与防误选（`02` 第 1 节，仅桌面端） | Playwright 断言 `scrollHeight <= innerHeight`，导航/工具栏/按钮 `userSelect === 'none'` | 验收 / CI |
+| 状态组合与焦点保持（[03 第 3 节](../design-rules/03-visual-judgment.md)） | Playwright 模拟选中 + hover、选中 + focus、宽度切换与触摸点击；断言状态仍可区分、焦点保持或合理回退、触屏无 hover 残留 | 验收 / CI |
+| 反馈归属与失败保留（[03 第 4 节](../design-rules/03-visual-judgment.md)） | 组件/集成测试：来源面板关闭后应用级 Toast 仍存在；删除失败保留原行；就地提示出现后相邻元素位置稳定 | 验收 / CI |
+
+> 对齐、分组与留白观感需要结合真实页面判断，不能用硬编码像素断言或 Lint 强行机器化；自动化只覆盖上面可稳定判定的状态区分、焦点行为、反馈存活与失败保留。
 
 ## 3. 可直接复制的 Linter 规则片段（按需粘贴到宿主项目）
 

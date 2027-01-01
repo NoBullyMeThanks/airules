@@ -6,11 +6,13 @@ target: "<web | landing | desktop>"
 source: "<自研定义 | 基于某社区 DESIGN.md 裁剪>"
 token_source: "<代码 Token 唯一事实源路径，如 src/styles/tokens.css 或 tailwind.config.ts；未建立填 none>"
 ui_components: "<基础 UI 组件目录，如 src/components/ui/；未建立填 none>"
+min_viewport: "<最小验收视口宽度，如 390px；不适用填 none>"
+breakpoints: "<主要响应式断点，如 640px / 1024px；不适用填 none>"
 ---
 
 # 项目视觉设计系统参数表 (DESIGN.md)
 
-> 通用审美、交互五态、异常态与可读性底线见 [01-core-ui-rules.md](./01-core-ui-rules.md)；本文档**只声明本项目专属 Token 与组件规格**。未锁定时停机确认见 [AGENTS.md](../../AGENTS.md) 硬规则第 1 条。接入与维护遵守 3 条约定：
+> 通用审美、交互五态、异常态与可读性底线见 [01-core-ui-rules.md](./01-core-ui-rules.md)；对齐、间距分组、状态组合与反馈归属的判断见 [03-visual-judgment.md](./03-visual-judgment.md)；本文档**只声明本项目专属 Token、组件规格与验收基线**。未锁定时停机确认见 [AGENTS.md](../../AGENTS.md) 硬规则第 1 条。接入与维护遵守 3 条约定：
 > 1. **裁剪至 100–200 行**：复用外部 `DESIGN.md` 时剥离原品牌名与营销文案，单色模式删去未用列；用于桌面/中后台时按 [02-desktop-app-rules.md](./02-desktop-app-rules.md) 或 `01` 紧凑档位收紧大留白与大字号；
 > 2. **补齐中文回退**：无衬线栈在 `sans-serif` 前含 `"PingFang SC", "Microsoft YaHei"`（衬线栈在 `serif` 前含 `"Songti SC", "Noto Serif SC"`）；
 > 3. **代码 Token 单一事实源**：建立 `token_source` 后，变量名与最终取值以代码为准，改变量须同步回写本文档。
@@ -74,8 +76,9 @@ ui_components: "<基础 UI 组件目录，如 src/components/ui/；未建立填 
 | `body-sm` | `<13px / 1.5>` | `<400>` | `<0>` | 表格单元格、紧凑面板 |
 | `caption` | `<12px / 1.4>` | `<500>` | `<0>` | 辅助说明、标签、时间戳、表头 |
 
-## 4. 空间、圆角、阴影与动效参数
+## 4. 空间、圆角、阴影、动效与响应式参数
 
+- **响应式验收基线**：顶部 `min_viewport` 与 `breakpoints` 是真实渲染核对的最小宽度与主要断点；不适用时填 `none`，未确定前不要锁定模板。
 - **间距基准**：`<4px>` 步进（常用 `4 / 8 / 12 / 16 / 24 / 32px`；桌面/高密度区优先 `8 / 12 / 16px`）。
 - **圆角阶梯**：`--radius-xs: <4px>`（徽章/标签）｜`--radius-sm: <6px>`（按钮/输入框/列表项）｜`--radius-md: <8px>`（卡片/下拉）｜`--radius-lg: <12px>`（弹窗/抽屉/主面板）。
 - **阴影**：常规卡片 `<1px solid var(--color-border-subtle) + 极轻投影或纯明度差>`；浮层 `--shadow-elevated: <浅色 0 8px 24px rgba(0,0,0,0.12) | 深色 0 8px 24px rgba(0,0,0,0.45)>`（暗色辅以 `1px` 微高光描边）。

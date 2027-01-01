@@ -3,7 +3,7 @@
 面向个人 **Web 应用** 与 **桌面客户端（Electron / Tauri）** 开发的 AI 规范母版与工程护栏工具包。把这套母版一键接入业务项目后，会在项目内落地 4 块内容：
 
 - **`AGENTS.md`（AI 总入口）**：写清 4 条全局硬规则与按场景路由表，让 AI 平时写代码时自动查对应规范，不靠记忆发挥。
-- **[docs/](./docs/README.md)（规范与红线库）**：涵盖通用 UI 审美、桌面端规范、[DESIGN.md](./docs/design-rules/DESIGN.md) 视觉真源、技术提案模板、[release-and-deploy.md](./docs/workflow/release-and-deploy.md) 发版清单与 [automated-guardrails.md](./docs/workflow/automated-guardrails.md) 静态护栏片段。
+- **[docs/](./docs/README.md)（规范与红线库）**：涵盖通用 UI 审美、[视觉判断与交互契约](./docs/design-rules/03-visual-judgment.md)（对齐 / 间距分组 / 状态组合 / 反馈归属）、桌面端规范、[DESIGN.md](./docs/design-rules/DESIGN.md) 视觉真源、技术提案模板、[release-and-deploy.md](./docs/workflow/release-and-deploy.md) 发版清单与 [automated-guardrails.md](./docs/workflow/automated-guardrails.md) 静态护栏片段。
 - **`.agents/skills/`（3 个纯手动 `/` 命令）**：`/airules-setup`（接入初始化）、`/airules-verify`（静态 + 真机/浏览器实证验收）、`/airules-review`（提交前 Diff 去水自审），均声明 `disable-model-invocation: true`，绝不乱自动触发。
 - **`scripts/`（零依赖体检与 Git 守护钩子）**：不卡分支名与提交前缀，只拦截密钥泄露、超大文件、未锁模板新建 UI / 推发版 Tag、强推主干等真翻车场景。
 
@@ -47,7 +47,7 @@ airules init --hooks
 
 ## 日常开发怎么用
 
-- **平时写代码（自动生效）**：直接向 AI 提需求即可。AI 读取根目录 `AGENTS.md` 后会按改动范围自动查阅 `docs/`（写前端读 UI 规范，写桌面端叠加桌面规范，纯后端不加载 UI 文档）。
+- **平时写代码（自动生效）**：直接向 AI 提需求即可。AI 读取根目录 `AGENTS.md` 后会按改动范围自动查阅 `docs/`（写前端读 UI 规范，涉及布局、状态或反馈时追加 [03-visual-judgment.md](./docs/design-rules/03-visual-judgment.md)，写桌面端叠加桌面规范，纯后端不加载 UI 文档）。
 - **写完要验收（手动敲 `/airules-verify`）**：强制 AI 按序跑通类型检查/单测 + 启动应用/浏览器实测，输出可核验的真实运行证据。
 - **提交前自审（手动敲 `/airules-review`）**：让 AI 只看真实 `git diff`（含新建未跟踪文件），清理冗余注释、调试残留与越界改动，并将高频踩坑沉淀为 Lint / 脚本规则。
 - **正常 `git commit` / `git push`**：commit message 非空即可，无需遵守特定分支名或前缀；如需在推主干或发版 Tag 前自动跑快速门禁，在项目 `package.json` 添加 `"airules:gate"` 脚本即可由 `pre-push` 自动执行（也可按 [automated-guardrails.md](./docs/workflow/automated-guardrails.md) 按需复制 ESLint / Stylelint 规则）。
@@ -68,6 +68,8 @@ airules init --hooks
 | `airules help [命令]` | 查看总帮助或指定子命令的全部参数与保护机制（如 `airules help uninstall`） |
 
 > **可选参数**：不需要安装 Skills 可加 `--no-skill`；极特殊目录需求下保留可选 `--skill-dir <目录>`；确需忽略保护强制覆写/清理时显式加 `--force`。
+
+> **升级提示**：母版新增规范文档时，`airules update` 会补齐新文档文件，但不会覆盖项目已有的 `docs/README.md` 与 `AGENTS.md`；若体检提示新文档未登记，请保留原有索引内容并合并新文档链接与路由（可让 `/airules-setup` 协助完成），不要用 `--force` 直接覆写业务索引。
 
 ---
 

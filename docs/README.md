@@ -9,6 +9,7 @@
 | [design-rules/DESIGN.md](./design-rules/DESIGN.md) | UI 规范 | 项目视觉主题、Design Token 参数表与代码 `token_source` 声明 | `status: template` |
 | [design-rules/01-core-ui-rules.md](./design-rules/01-core-ui-rules.md) | UI 规范 | 通用审美克制、多页一致性、排版与交互底线、冲突裁决优先级 | 直接生效 |
 | [design-rules/02-desktop-app-rules.md](./design-rules/02-desktop-app-rules.md) | UI 规范 | 桌面端去“网页套壳感”骨架、锁定视口、紧凑密度与效率交互 | 仅桌面端叠加 |
+| [design-rules/03-visual-judgment.md](./design-rules/03-visual-judgment.md) | UI 规范 | 对齐、间距分组、状态组合、反馈归属的视觉判断与交互契约 | 直接生效 |
 | [specs/tech-spec-template.md](./specs/tech-spec-template.md) | 技术提案 | 架构与高风险改动提案模板（状态机、契约、不变量、验收用例） | 按需复用 |
 | [workflow/release-and-deploy.md](./workflow/release-and-deploy.md) | 发布部署 | 个人 Web / Electron / Tauri 版本号唯一、打包签名、发布门禁与快速回退清单 | `status: template` |
 | [workflow/automated-guardrails.md](./workflow/automated-guardrails.md) | 工程护栏 | 开箱 Git 钩子说明与可直接复制的 ESLint / Stylelint / CI 规则片段 | 按需选配 |

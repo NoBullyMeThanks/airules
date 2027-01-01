@@ -56,6 +56,7 @@ airules status
   airules update
   ```
   > `airules update` 会自动保护已锁定（`status: locked`）或显式关闭（`status: disabled`）的 `DESIGN.md` 与 `release-and-deploy.md`。
+  > 若母版新增了规范文档而项目的 `docs/README.md` 受保护未覆盖，体检会提示“孤儿文档”：保留原有业务文档索引，把新增文档链接合并进 `docs/README.md`，并核对 `AGENTS.md` 是否需要补入新路由；严禁为图省事用 `--force` 覆盖业务索引。
 - **卸载当前项目的 airules**（用户明确要求移除）：
   - 先运行 `airules uninstall --dry-run` 预览将被删除与受保护保留的清单，确认后再执行 `airules uninstall`。
 

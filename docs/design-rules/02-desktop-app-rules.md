@@ -1,6 +1,6 @@
 # 桌面端软件设计守则 (Desktop App Rules)
 
-> 在 [01-core-ui-rules.md](./01-core-ui-rules.md) 基础上叠加生效（骨架、锁定视口与紧凑密度优先覆盖 `01` 及官网类 `DESIGN.md` 的宽松排版），专用于 Electron、Tauri 或类原生工作台 Web 客户端；执行纪律（开发静默核对 / 评审直接输出）遵循 `01` 文末约定。
+> 在 [01-core-ui-rules.md](./01-core-ui-rules.md) 基础上叠加生效（骨架、锁定视口与紧凑密度优先覆盖 `01` 及官网类 `DESIGN.md` 的宽松排版），专用于 Electron、Tauri 或类原生工作台 Web 客户端；状态组合、焦点保持与反馈归属的通用判断见 [03-visual-judgment.md](./03-visual-judgment.md)；执行纪律（开发静默核对 / 评审直接输出）遵循 `01` 文末约定。
 
 ## 1. 去“网页套壳感”的视觉骨架与滚动纪律
 

@@ -17,6 +17,7 @@
 | :--- | :--- | :--- |
 | Web / 宣传页 UI 开发、重构、评审、主题初始化（`.tsx/.jsx/.vue/.svelte/.html/.css/.scss/.less`、`DESIGN.md`） | [01-core-ui-rules.md](docs/design-rules/01-core-ui-rules.md) + [DESIGN.md](docs/design-rules/DESIGN.md) | **非桌面端不读 `02`；纯后端 / 脚本任务严禁加载** |
 | 桌面端软件 UI / 类原生工作台（Electron / Tauri 渲染层或桌面 Web 客户端） | 上述两份 + [02-desktop-app-rules.md](docs/design-rules/02-desktop-app-rules.md) | 叠加覆盖 `01` 的宽松排版；以 `DESIGN.md` 的 `target: desktop` 为准 |
+| UI 布局、对齐、间距分组、共享组件、状态组合或反馈归属改动 | [03-visual-judgment.md](docs/design-rules/03-visual-judgment.md)（叠加 `01` + `DESIGN`；桌面端再叠加 `02`） | 简单改文案 / 单色 / 换图标可不读 `03`；数值仍以 `DESIGN` 与代码 Token 为准 |
 | 桌面端纯主进程 / Rust 后端 / IPC 与系统能力改动（不涉及 UI） | [02-desktop-app-rules.md](docs/design-rules/02-desktop-app-rules.md)（仅第 4 节安全与边界） | **不加载 `01` 与 `DESIGN.md`** |
 | 用户手动输入 `/airules-verify` 执行功能/Bug/UI 实证验收 | 技能 `airules-verify`（`.agents/skills/airules-verify/SKILL.md`） | **仅在用户手动输入 `/airules-verify` 时执行，严禁模型自行自动调用**；跑通静态检查 + 真机/浏览器实测，输出可核验运行证据 |
 | 用户手动输入 `/airules-review` 执行合并/推送/收尾前自审 | 技能 `airules-review`（`.agents/skills/airules-review/SKILL.md`） | **仅在用户手动输入 `/airules-review` 时执行，严禁模型自行自动调用**；Diff 去水、核查规则漂移，将高频踩坑反哺进项目 Lint/脚本 |
