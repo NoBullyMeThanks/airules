@@ -5,7 +5,7 @@
 ## 1. 开箱即用（零依赖，随母版 `scripts/` 复制）
 
 - **文档体检**：运行 `node scripts/check-docs.mjs`，自动校验链接与大小写、`docs/` 命名与登记、母版零耦合、`status: locked` 占位符残留、中文字体回退及 `DESIGN.md` WCAG AA 对比度。
-- **原生 Git 钩子**：执行 `git config core.hooksPath scripts/git-hooks` 启用 `pre-commit` / `commit-msg` / `pre-push`（拦截 `main` 直提交、非法分支名、敏感文件、不规范 commit、强推、漏 `--no-ff` 与非法 Tag，改 `.md` 自动跑文档体检）。
+- **原生 Git 钩子**：执行 `git config core.hooksPath scripts/git-hooks` 启用 `pre-commit` / `commit-msg` / `pre-push`（拦截 `main` 直提交、非法分支名、敏感文件、不规范 commit、强推、漏 `--no-ff` 与非法 Tag，改规范文档时自动跑文档体检）。
 - **远端平台保护**：`main` 禁直推/强推且仅允许 **Create a merge commit**；开启 **Tag Protection** 锁定 `v*`；镜像仓库开启 **Immutable Image Tags**。
 
 ## 2. 前端 / UI 与桌面端选配护栏

@@ -18,6 +18,6 @@
 
 ## 新增文档约定
 
-1. 按领域归入现有子目录（或新建 `kebab-case` 子目录），文件名统一 `kebab-case`（如 `api-conventions.md`、`03-xxx-rules.md`；仅 `README.md` 与 `DESIGN.md` 例外）。
+1. 按领域归入本目录现有子目录（或新建 `kebab-case` 子目录），文件名统一 `kebab-case`（如 `api-conventions.md`、`03-xxx-rules.md`；仅 `README.md` 与 `DESIGN.md` 例外）。
 2. 在上表登记链接与摘要；高频全局触发项再同步到 [AGENTS.md](../AGENTS.md) 路由表。
 3. 流程细节只写在 `docs/` 内，不要回写膨胀 `AGENTS.md`。

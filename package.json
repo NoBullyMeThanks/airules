@@ -1,0 +1,27 @@
+{
+  "name": "airules",
+  "version": "1.0.0",
+  "description": "面向人与 AI 编程助手的通用前端 UI/UX 审美规范与工程协作母版 CLI",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "airules": "./bin/airules.mjs"
+  },
+  "files": [
+    "bin/",
+    "AGENTS.md",
+    "docs/",
+    "scripts/",
+    "skills/"
+  ],
+  "scripts": {
+    "check": "node scripts/check-docs.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NoBullyMeThanks/airules.git"
+  }
+}

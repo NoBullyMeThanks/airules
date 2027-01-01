@@ -7,12 +7,15 @@
  *   node scripts/check-docs.mjs --root <目标仓库目录>
  *
  * 校验范围：
- *   1. Markdown 本地内联链接与图片是否存在，且大小写与磁盘一致
- *   2. 画廊内联脚本中引用的 docs/**\/*.md 路径（仅当根目录存在 DESIGN模板画廊.html 时检查）
- *   3. AGENTS.md 与 docs/**\/*.md 对母版库专属文件（DESIGN模板画廊.html）零耦合
- *   4. docs/ 子目录与文件名符合 kebab-case，且所有文档均已在 docs/README.md 登记（零孤儿文档）
- *   5. 含 status frontmatter 的模板文档状态合法；status: locked 时无残留 <...> 占位符
- *   6. DESIGN.md 的中文字体回退链、锁定行数提醒以及 WCAG AA 色彩对比度自动计算
+ *   - 母版库：扫描根目录 AGENTS.md、README.md 与全部 docs/**\/*.md
+ *   - 业务项目：扫描根目录 AGENTS.md、docs/README.md 与规范子目录 docs/{design-rules,specs,workflow}/**\/*.md（不干扰业务项目原有 docs/ 子目录如 release-notes/）
+ *   1. 核心结构存在性（AGENTS.md、docs/、docs/README.md）
+ *   2. Markdown 本地内联链接与图片是否存在，且大小写与磁盘一致
+ *   3. 画廊内联脚本中引用的 docs/**\/*.md 路径（仅当根目录存在 DESIGN模板画廊.html 时检查）
+ *   4. AGENTS.md 与规范文档对母版库专属文件（DESIGN模板画廊.html、bin/airules.mjs、skills/）零耦合
+ *   5. 规范目录内子目录与文件名符合 kebab-case（放行 README.md、DESIGN.md 与 SemVer 版本号 vX.Y.Z.md），且均已在 docs/README.md 登记（零孤儿文档）
+ *   6. 含 status frontmatter 的模板文档状态合法；status: locked 时无残留 <...> 占位符
+ *   7. DESIGN.md 的中文字体回退链、锁定行数提醒以及 WCAG AA 色彩对比度自动计算
  */
 
 import fs from 'node:fs';
@@ -22,6 +25,9 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const GALLERY = 'DESIGN模板画廊.html';
+const DOCS_REL = 'docs';
+const GOVERNED_SUBDIRS = ['design-rules', 'specs', 'workflow'];
+const MOTHER_ONLY_FILES = [GALLERY, 'bin/airules.mjs', 'skills/airules-setup'];
 const IGNORED_DIRS = new Set([
   '.git',
   'node_modules',
@@ -39,6 +45,7 @@ const IGNORED_DIRS = new Set([
 ]);
 const KEBAB_DIR_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const KEBAB_FILE_RE = /^[a-z0-9]+(-[a-z0-9]+)*\.md$/;
+const SEMVER_FILE_RE = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?\.md$/;
 const ALLOWED_UPPER_FILES = new Set(['README.md', 'DESIGN.md']);
 const HTML_TAG_RE =
   /^\/?(a|abbr|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|q|rp|rt|ruby|s|samp|small|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var)(\s+[^>]*)?\/?$/i;
@@ -255,6 +262,9 @@ function checkMarkdown(file) {
         line: link.line,
         reference: link.destination,
         reason,
+        fix: reason.includes('大小写')
+          ? '将链接中的路径大小写修改为与磁盘完全一致，防止 Linux / CI 环境断链'
+          : '确认目标文件是否被误删、重命名或移动，然后修复该链接路径或恢复缺失文件',
       });
     }
   }
@@ -279,9 +289,87 @@ function checkGallery() {
           line: lineAt(html, scriptStart + match.index),
           reference: match[0],
           reason,
+          fix: '检查画廊内联脚本引用的规范文档路径是否与 docs/ 下实际文件一致',
         });
       }
     }
+  }
+}
+
+/** 收集受规范体系约束的 docs Markdown 文件（母版库扫全部 docs/，业务项目仅扫规范子目录，避免误伤原有业务文档）。 */
+function collectGovernedDocs(docsDir) {
+  if (IS_MOTHER_REPO) return collectMarkdown(docsDir);
+  const files = [];
+  for (const sub of GOVERNED_SUBDIRS) {
+    files.push(...collectMarkdown(path.join(docsDir, sub)));
+  }
+  return files;
+}
+
+/** 仅收集规范体系相关 Markdown（母版库扫全量 docs/ 与 README.md；业务项目扫 AGENTS.md、docs/README.md 与规范子目录）。 */
+function collectScopedMarkdown() {
+  const files = [];
+  const rootAgents = path.join(ROOT, 'AGENTS.md');
+  if (fs.existsSync(rootAgents)) files.push(rootAgents);
+
+  if (IS_MOTHER_REPO) {
+    const rootReadme = path.join(ROOT, 'README.md');
+    if (fs.existsSync(rootReadme)) files.push(rootReadme);
+    files.push(...collectMarkdown(path.join(ROOT, 'docs')));
+    return files;
+  }
+
+  const docsDir = path.join(ROOT, 'docs');
+  const docsIndex = path.join(docsDir, 'README.md');
+  if (fs.existsSync(docsIndex)) files.push(docsIndex);
+  files.push(...collectGovernedDocs(docsDir));
+  return files;
+}
+
+/** 校验核心结构是否存在（防止空目录或核心入口/目录被删除时假通过）。 */
+function checkRequiredStructure() {
+  const rootAgents = path.join(ROOT, 'AGENTS.md');
+  const docsDir = path.join(ROOT, 'docs');
+  const docsIndex = path.join(docsDir, 'README.md');
+
+  if (!fs.existsSync(rootAgents)) {
+    failures.push({
+      file: 'AGENTS.md',
+      line: 1,
+      reference: 'AGENTS.md',
+      reason: '项目根目录缺少规范总入口 AGENTS.md（导致全局硬规则与按场景文档路由失效）',
+      fix: '请从 Git 恢复 AGENTS.md，或运行 `airules init` 重新接入',
+    });
+  }
+
+  if (!fs.existsSync(docsDir)) {
+    failures.push({
+      file: `${DOCS_REL}/`,
+      line: 1,
+      reference: `${DOCS_REL}/`,
+      reason: '项目根目录缺少规范文档目录 docs/（AGENTS.md 中的路由文档全部缺失）',
+      fix: '请从 Git 恢复 docs/ 目录，或运行 `airules init` 重新接入',
+    });
+    return;
+  }
+
+  const docsFiles = collectMarkdown(docsDir);
+  if (docsFiles.length === 0) {
+    failures.push({
+      file: `${DOCS_REL}/`,
+      line: 1,
+      reference: `${DOCS_REL}/`,
+      reason: 'docs/ 目录下未发现任何 Markdown 规范文档',
+      fix: '请确认当前目录是否为已接入 airules 的项目根，或运行 `airules update` 补齐缺失文档',
+    });
+  } else if (!fs.existsSync(docsIndex)) {
+    failures.push({
+      file: `${DOCS_REL}/README.md`,
+      line: 1,
+      reference: `${DOCS_REL}/README.md`,
+      reason: 'docs/ 目录下缺少索引文件 docs/README.md，无法校验孤儿文档登记',
+      fix: '请从 Git 恢复 docs/README.md（或运行 `airules update` 补回），并在其中登记 docs/ 下的全部文档',
+    });
   }
 }
 
@@ -289,27 +377,30 @@ function checkGallery() {
 function checkZeroCoupling(markdownFiles) {
   for (const file of markdownFiles) {
     const r = rel(file);
-    if (r !== 'AGENTS.md' && !r.startsWith('docs/')) continue;
+    if (r !== 'AGENTS.md' && !r.startsWith(`${DOCS_REL}/`)) continue;
     const content = fs.readFileSync(file, 'utf8');
-    const idx = content.indexOf(GALLERY);
-    if (idx !== -1) {
-      failures.push({
-        file: r,
-        line: lineAt(content, idx),
-        reference: GALLERY,
-        reason: 'AGENTS.md 与 docs/ 不得耦合母版库专属文件（避免复制到业务项目出现死链）',
-      });
+    for (const forbidden of MOTHER_ONLY_FILES) {
+      const idx = content.indexOf(forbidden);
+      if (idx !== -1) {
+        failures.push({
+          file: r,
+          line: lineAt(content, idx),
+          reference: forbidden,
+          reason: 'AGENTS.md 与 docs/ 不得耦合母版库专属文件（避免复制到业务项目出现死链）',
+          fix: `请移除此处对 "${forbidden}" 的引用，母版库专属说明应只写在根目录 README.md`,
+        });
+      }
     }
   }
 }
 
-/** 校验 docs/ 下子目录与文件名 kebab-case，以及所有文档均在 docs/README.md 登记。 */
+/** 校验受治理的 docs/ 子目录与文件名命名规范，以及所有规范文档均在 docs/README.md 登记。 */
 function checkDocsGovernance() {
   const docsDir = path.join(ROOT, 'docs');
   const docsIndex = path.join(docsDir, 'README.md');
   if (!fs.existsSync(docsDir)) return;
 
-  const docsFiles = collectMarkdown(docsDir);
+  const docsFiles = collectGovernedDocs(docsDir);
   const indexedTargets = new Set();
 
   if (fs.existsSync(docsIndex)) {
@@ -342,17 +433,19 @@ function checkDocsGovernance() {
           file: r,
           line: 1,
           reference: dirSegment,
-          reason: `docs/ 子目录名 "${dirSegment}" 不符合 kebab-case 约定`,
+          reason: `${DOCS_REL}/ 子目录名 "${dirSegment}" 不符合 kebab-case 约定`,
+          fix: '请将子目录重命名为小写字母、数字与连字符组合（如 design-rules、api-docs）并同步更新引用链接',
         });
       }
     }
 
-    if (!ALLOWED_UPPER_FILES.has(fileName) && !KEBAB_FILE_RE.test(fileName)) {
+    if (!ALLOWED_UPPER_FILES.has(fileName) && !KEBAB_FILE_RE.test(fileName) && !SEMVER_FILE_RE.test(fileName)) {
       failures.push({
         file: r,
         line: 1,
         reference: fileName,
-        reason: `文件名 "${fileName}" 不符合 kebab-case 约定（允许例外：README.md、DESIGN.md）`,
+        reason: `文件名 "${fileName}" 不符合 kebab-case 约定（允许例外：README.md、DESIGN.md、SemVer vX.Y.Z.md）`,
+        fix: '请将文件重命名为 kebab-case（如 api-conventions.md）并同步更新 docs/README.md 登记链接',
       });
     }
 
@@ -361,7 +454,8 @@ function checkDocsGovernance() {
         file: r,
         line: 1,
         reference: r,
-        reason: '孤儿文档：未在 docs/README.md 中登记链接',
+        reason: `孤儿文档：未在 ${DOCS_REL}/README.md 中登记链接`,
+        fix: `请在 ${DOCS_REL}/README.md 的文档清单表中添加指向该文档的 Markdown 链接，或删除不再需要的文档`,
       });
     }
   }
@@ -418,6 +512,7 @@ function checkLockedPlaceholders(file, content) {
         line: idx + 1,
         reference: rawToken,
         reason: '文档已标记 status: locked，但仍残留未替换的模板占位符',
+        fix: '请将 <...> 占位符替换为项目真实值；若尚未完成初始化，请先将顶部改回 status: template',
       });
     }
   }
@@ -580,6 +675,7 @@ function checkDesignDoc(file, content, frontmatter) {
           line: i + 1,
           reference: line.trim(),
           reason: '无衬线字体栈缺少中文黑体回退（需在 sans-serif 前包含 "PingFang SC" 或 "Microsoft YaHei"）',
+          fix: '在 sans-serif 前补充 "PingFang SC", "Microsoft YaHei"，避免 Windows 端意外回退宋体',
         });
       }
     }
@@ -592,6 +688,7 @@ function checkDesignDoc(file, content, frontmatter) {
           line: i + 1,
           reference: line.trim(),
           reason: '衬线字体栈缺少中文衬线回退（需在 serif 前包含 "Songti SC" 或 "Noto Serif SC"）',
+          fix: '在 serif 前补充 "Songti SC", "Noto Serif SC"',
         });
       }
     }
@@ -618,6 +715,7 @@ function checkDesignDoc(file, content, frontmatter) {
             line: tokens[textKey].line,
             reference: `${label} ${textKey}(${tokens[textKey].raw}) / ${surfaceKey}(${tokens[surfaceKey].raw})`,
             reason: `文字对比度 ${ratio.toFixed(2)}:1 低于 WCAG AA 4.5:1 底线`,
+            fix: `请调整 ${label}下的 ${textKey} 或 ${surfaceKey} 明度差，使文字对比度达到 ≥ 4.5:1`,
           });
         }
       }
@@ -632,6 +730,7 @@ function checkDesignDoc(file, content, frontmatter) {
           line: tokens['--color-on-primary'].line,
           reference: `${label} --color-on-primary(${tokens['--color-on-primary'].raw}) / --color-primary(${tokens['--color-primary'].raw})`,
           reason: `主按钮文字对比度 ${ratio.toFixed(2)}:1 低于 WCAG AA 4.5:1 底线`,
+          fix: `请调整 ${label}下的 --color-on-primary 或 --color-primary，使主按钮文字对比度达到 ≥ 4.5:1`,
         });
       }
     }
@@ -646,6 +745,7 @@ function checkDesignDoc(file, content, frontmatter) {
             line: tokens['--color-border-strong'].line,
             reference: `${label} --color-border-strong(${tokens['--color-border-strong'].raw}) / ${surfaceKey}(${tokens[surfaceKey].raw})`,
             reason: `交互控件边框对比度 ${ratio.toFixed(2)}:1 低于 WCAG 非文本 3.0:1 底线`,
+            fix: `请提高 ${label}下 --color-border-strong 与 ${surfaceKey} 的明度/不透明度差，使对比度达到 ≥ 3.0:1`,
           });
         }
       }
@@ -662,6 +762,7 @@ function checkDesignDoc(file, content, frontmatter) {
             line: tokens[semKey].line,
             reference: `${label} ${semKey}(${tokens[semKey].raw}) / --color-surface-1(${tokens['--color-surface-1'].raw})`,
             reason: `语义色对比度 ${ratio.toFixed(2)}:1 低于 3.0:1 底线`,
+            fix: `请调整 ${label}下的 ${semKey}，使其在 --color-surface-1 上的对比度至少达到 3.0:1（用于正文建议 ≥ 4.5:1）`,
           });
         } else if (ratio < 4.5) {
           warnings.push({
@@ -691,13 +792,14 @@ function checkTemplatesAndOnboarding(markdownFiles) {
           line,
           reference: `status: ${status}`,
           reason: 'frontmatter status 仅允许 template 或 locked',
+          fix: '请将顶部 YAML frontmatter 中的 status 改为 template（未初始化）或 locked（已确认锁定）',
         });
       } else if (status === 'locked') {
         checkLockedPlaceholders(file, content);
       }
     }
 
-    if (r === 'docs/design-rules/DESIGN.md') {
+    if (r === `${DOCS_REL}/design-rules/DESIGN.md`) {
       checkDesignDoc(file, content, frontmatter);
     }
 
@@ -710,9 +812,19 @@ function checkTemplatesAndOnboarding(markdownFiles) {
       });
     }
   }
+
+  if (!IS_MOTHER_REPO && fs.existsSync(path.join(ROOT, 'AGENTS.airules.md'))) {
+    warnings.push({
+      file: 'AGENTS.airules.md',
+      line: 1,
+      reference: 'AGENTS.airules.md',
+      reason: '检测到待合并的规范入口文件，请将其中的硬规则与路由表合并进现有 AGENTS.md 后删除此文件',
+    });
+  }
 }
 
-const allMarkdownFiles = collectMarkdown(ROOT);
+const allMarkdownFiles = collectScopedMarkdown();
+checkRequiredStructure();
 for (const file of allMarkdownFiles) checkMarkdown(file);
 checkGallery();
 checkZeroCoupling(allMarkdownFiles);
@@ -722,7 +834,9 @@ checkTemplatesAndOnboarding(allMarkdownFiles);
 if (warnings.length > 0) {
   for (const warning of warnings) {
     console.warn(`WARN  ${warning.file}:${warning.line}`);
-    console.warn(`      ${warning.reference}：${warning.reason}`);
+    console.warn(`      位置：${warning.reference}`);
+    console.warn(`      说明：${warning.reason}`);
+    if (warning.fix) console.warn(`      建议：${warning.fix}`);
   }
   console.warn('');
 }
@@ -730,7 +844,7 @@ if (warnings.length > 0) {
 const summaryParts = [
   `Markdown 文档 ${markdownFileCount} 份`,
   `本地链接 ${markdownLinkCount} 个`,
-  `docs 登记文档 ${indexedDocCount} 份`,
+  `${DOCS_REL} 登记文档 ${indexedDocCount} 份`,
   `WCAG 对比度组合 ${contrastCheckCount} 组`,
 ];
 if (IS_MOTHER_REPO) summaryParts.push(`画廊文档路径 ${galleryPathCount} 个`);
@@ -739,7 +853,9 @@ if (warnings.length > 0) summaryParts.push(`警告 ${warnings.length} 条`);
 if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`FAIL  ${failure.file}:${failure.line}`);
-    console.error(`      ${failure.reference}：${failure.reason}`);
+    console.error(`      位置：${failure.reference}`);
+    console.error(`      原因：${failure.reason}`);
+    if (failure.fix) console.error(`      建议：${failure.fix}`);
   }
   console.error(`\n文档校验失败：${summaryParts.join('，')}，发现 ${failures.length} 个错误。`);
   process.exitCode = 1;
