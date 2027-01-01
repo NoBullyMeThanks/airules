@@ -1,36 +1,39 @@
 ---
 name: airules-review
 description: >-
-  Audit git diff before committing or shipping to strip AI slop, verify design
-  and desktop boundary compliance, check verification evidence, and turn
-  recurring mistakes into deterministic lint or script rules. Use before
-  committing significant changes, merging, or when the user asks for a review /
-  self-check / unslop pass.
+  Manual-only git diff audit to strip AI slop, verify design and desktop
+  boundary compliance, check verification evidence, and turn recurring
+  mistakes into deterministic lint or script rules. Triggered ONLY when the
+  user manually invokes /airules-review; never auto-invoke on model
+  initiative.
+disable-model-invocation: true
 ---
 
-# airules 提交前去水自审与规则沉淀 Skill
+# airules 合并/收尾前去水自审与规则沉淀 Skill
 
-**核心目标**：像挑剔的同行一样只看真实 `git diff` 和运行证据，把 AI 惯性制造的废话、越界改动与隐藏风险在提交前清干净，并将重复踩坑沉淀成确定性护栏。
+**核心目标**：像挑剔的同行一样只看真实 `git diff`（含新建未跟踪文件）和运行证据，把 AI 惯性制造的废话、越界改动与隐藏风险在合并、推送或任务收尾前清干净，并将重复踩坑沉淀成确定性护栏。
 
 ## 执行步骤
 
 ### 第 1 步：读取真实变更面（严禁凭记忆审查）
 
-执行命令获取当前完整变更：
+执行命令获取当前完整变更（含未跟踪新文件）：
 
 ```bash
 git status --short
 git diff --stat
 ```
 
-视改动位置查看 `git diff --cached`（已暂存）或 `git diff`（工作区）；如有多提交分支，对比主干执行 `git diff main...HEAD`。
+- 视改动位置查看 `git diff --cached`（已暂存）或 `git diff`（工作区）；
+- **检查未跟踪新建文件**：凡 `git status --short` 中以 `??` 标记的新文件，`git diff` 不会显示，必须逐一通读完整内容（或临时 `git add -N` 纳入 diff 核查）；
+- 如有多提交分支，先自动探测主干分支名（按 `git show-ref --verify --quiet refs/heads/main` 优先选 `main`，否则 `master`），再执行 `git diff <base>...HEAD`。
 
 ### 第 2 步：Diff 去水（Unslop）四项核查
 
 逐文件扫描改动，凡命中以下任一项优先当场清理或向用户指出：
 1. **范围漂移**：夹带了与当前任务无关的格式化、重命名、顺手改旧代码，或遗留 `console.log` / 调试开关 / 临时文件；
 2. **冗余注释与样板废话**：删除解释“这段代码在做什么”的显而易见注释（仅保留解释“为什么这么做”、非显而易见不变量或外部兼容坑的注释）；
-3. **掩盖问题的危险写法**：新增空 `catch {}` 吞错、宽泛 `any` / `@ts-ignore` / `eslint-disable`、无根据的静默 fallback 默认值，或删减/放宽既有测试断言；
+3. **掩盖问题的危险写法**：新增空 `catch {}` 吞错、宽泛 `any` / `@ts-ignore`、**无说明理由的 `eslint-disable`**（正当豁免须同行注明原因）、无根据的静默 fallback 默认值，或删减/放宽既有测试断言；
 4. **过度抽象**：为只用一次的逻辑造出无意义包装层、配置开关或兼容死代码。
 
 ### 第 3 步：Web / 桌面端规则合规核查

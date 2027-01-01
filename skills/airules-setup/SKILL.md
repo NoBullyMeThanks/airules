@@ -1,11 +1,11 @@
 ---
 name: airules-setup
 description: >-
-  Install, update, verify, or uninstall the airules personal design system and
-  engineering workflow kit (AGENTS.md, docs/, scripts/, .airules/skills/) in
-  the current workspace. Use whenever the user asks to install, init, setup,
-  update, check, or uninstall airules / personal design rules / standard
-  AGENTS.md and git hooks in a project.
+  Manual-only setup, update, verification, or uninstall of the airules personal
+  design system and engineering workflow kit (AGENTS.md, docs/, scripts/,
+  .agents/skills/) in the current workspace. Triggered ONLY when the user
+  manually invokes /airules-setup; never auto-invoke on model initiative.
+disable-model-invocation: true
 ---
 
 # airules 项目规范接入、升级与卸载 Skill
@@ -14,8 +14,8 @@ description: >-
 
 ## 执行原则
 
-1. **绝不手写规范正文**：始终通过 CLI 同步 `docs/`、`scripts/` 与 `.airules/skills/`（包含 `airules-setup`、`airules-verify`、`airules-review`），严禁凭记忆复制或改写通用规范。
-2. **仅作用于当前项目**：默认所有命令只影响当前目录，不写全局目录。
+1. **绝不手写规范正文**：始终通过 CLI 同步 `docs/`、`scripts/` 与项目内 `.agents/skills/`（包含 `airules-setup`、`airules-verify`、`airules-review`），严禁凭记忆复制或改写通用规范。
+2. **仅作用于当前项目，绝不写全局目录**：所有命令只写入当前项目目录，**严禁**写入 `~/.agents/skills/` 或任何用户主目录路径，也不要为其他工具创建任何软链或目录联接桥。
 3. **严禁破坏性覆盖**：绝不覆盖业务项目原有的 `AGENTS.md`、已有业务代码或已标记 `status: locked` 的模板文档。
 4. **严守冷启动红线**：安装完成后，未经用户明确确认，**不得擅自**将 `DESIGN.md` 或 `release-and-deploy.md` 改为 `status: locked`。
 
@@ -40,6 +40,8 @@ airules status
 
 ### 第 2 步：按用户意图执行确定性 CLI
 
+默认直接安装/同步到当前项目的 `.agents/skills/`（无需再按工具探测或指定目录）：
+
 - **首次接入**（`docs/` 规范套件未安装或缺失）：
   - 若当前目录是独立 Git 仓库根且未配置其他自定义 `core.hooksPath`，执行：
     ```bash
@@ -53,7 +55,7 @@ airules status
   ```bash
   airules update
   ```
-  > `airules update` 会自动保护已锁定（`status: locked`）的 `DESIGN.md` 与 `release-and-deploy.md`。
+  > `airules update` 会自动保护已锁定（`status: locked`）或显式关闭（`status: disabled`）的 `DESIGN.md` 与 `release-and-deploy.md`。
 - **卸载当前项目的 airules**（用户明确要求移除）：
   - 先运行 `airules uninstall --dry-run` 预览将被删除与受保护保留的清单，确认后再执行 `airules uninstall`。
 
@@ -82,6 +84,9 @@ airules check
 1. 同步结果（新增 / 更新 / 受保护跳过的文件数，确认 3 个 Skills 已落盘）与 `airules check` 结论；
 2. 已探测到的项目形态（Web / Electron / Tauri）及可用的启动、类型检查、Lint 命令（若 `package.json` 尚无 `airules:gate` 脚本，可询问是否需要配置一条快速推送门禁）；
 3. 询问用户是否需要立刻推进初始化：
-   - **UI 视觉主题**：是否结合项目形态初始化并锁定 `docs/design-rules/DESIGN.md`；
-   - **运行时验证入口**：是否顺手确定 3–5 条核心交互验证路径，供后续 `airules-verify` 复用；
+   - **UI 视觉主题**：
+     - 全新 UI 项目：是否结合项目形态初始化并锁定 `docs/design-rules/DESIGN.md`；
+     - 已有成熟 UI 的存量项目：引导从现有样式/Token 文件反推 `DESIGN.md` 参数并快速锁定（`pre-commit` 已仅拦新增 UI 文件，日常修改既有 UI 不卡死）；
+     - 纯后端 / CLI / 脚本项目：提示可将 `docs/design-rules/DESIGN.md` 顶部改为 `status: disabled` 显式关闭 UI 拦截；
+   - **运行时验证入口**：是否顺手确定 3–5 条核心交互/业务验证路径，并直接写入根目录 `AGENTS.md` 顶部的项目说明区（供后续 `airules-verify` 第 1 步优先读取复用）；
    - **发布清单**：首次准备发版前再起草并锁定 `docs/workflow/release-and-deploy.md`。

@@ -8,11 +8,11 @@
  *
  * 校验范围：
  *   - 母版库（检测根目录存在 bin/airules.mjs）：扫描根目录 AGENTS.md、README.md、全部 docs/**\/*.md 与 skills/*\/SKILL.md
- *   - 业务项目：扫描根目录 AGENTS.md、docs/README.md、规范子目录 docs/{design-rules,specs,workflow}/**\/*.md 与已安装的 .airules/skills/*\/SKILL.md（不干扰业务项目原有 docs/ 子目录）
+ *   - 业务项目：扫描根目录 AGENTS.md、docs/README.md、规范子目录 docs/{design-rules,specs,workflow}/**\/*.md 与已安装的 .agents/skills/*\/SKILL.md（不干扰业务项目原有 docs/ 子目录）
  *   1. 核心结构存在性（AGENTS.md、docs/、docs/README.md）与 AGENTS.md 章节/路由表校验
  *   2. Markdown 本地内联链接与图片是否存在，且大小写与磁盘一致
  *   3. AGENTS.md 与规范文档对母版库专属文件（bin/airules.mjs、根目录 skills/）零耦合
- *   4. skills/*\/SKILL.md（或 .airules/skills/*\/SKILL.md）YAML frontmatter 含合法 name 与 description
+ *   4. skills/*\/SKILL.md（或 .agents/skills/*\/SKILL.md）严格一级目录结构、YAML frontmatter（name 与目录名一致、description 非空）及手动触发声明校验
  *   5. 规范目录内子目录与文件名符合 kebab-case（放行 README.md、DESIGN.md 与 SemVer 版本号 vX.Y.Z.md），且均已在 docs/README.md 登记（零孤儿文档）
  *   6. 含 status frontmatter 的模板文档状态合法；status: locked 时无残留 <...> 占位符
  *   7. DESIGN.md 的中文字体回退链、锁定行数提醒以及 WCAG AA 色彩对比度自动计算
@@ -26,10 +26,13 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_REL = 'docs';
 const GOVERNED_SUBDIRS = ['design-rules', 'specs', 'workflow'];
+const DEFAULT_SKILL_BASE = '.agents/skills';
+const KNOWN_SKILL_BASES = [DEFAULT_SKILL_BASE, '.claude/skills', '.cursor/skills'];
+const MANUAL_ONLY_SKILLS = new Set(['airules-setup', 'airules-verify', 'airules-review']);
 const MOTHER_ONLY_PATTERNS = [
   { label: 'bin/airules.mjs', regex: /\bbin\/airules\.mjs\b/g },
   { label: 'DESIGN模板画廊.html', regex: /DESIGN模板画廊\.html/g },
-  { label: 'skills/', regex: /(?<!\.airules\/)(?:^|[^a-zA-Z0-9_./-])(?:\.\/)?skills\/[a-z0-9-]+/g },
+  { label: 'skills/', regex: /(?<!\.agents\/)(?:^|[^a-zA-Z0-9_./-])(?:\.\/)?skills\/[a-z0-9-]+/g },
 ];
 const IGNORED_DIRS = new Set([
   '.git',
@@ -314,40 +317,122 @@ function checkAgentsStructure() {
     }
   }
 
-  // 校验 AGENTS.md 中引用的 .airules/skills/<name>/SKILL.md 是否存在
-  const skillRefPattern = /\.airules\/skills\/([a-z0-9-]+)\/SKILL\.md/g;
-  const targetSkillBase = IS_MOTHER_REPO
-    ? path.join(ROOT, 'skills')
-    : path.join(ROOT, '.airules', 'skills');
+  // 校验 AGENTS.md 路由中引用的任意 <skill-dir>/<name>/SKILL.md（业务项目强制存在，母版映射到根目录 skills/）
+  for (const ref of extractAgentsSkillRefs(content)) {
+    const expectedFile = IS_MOTHER_REPO
+      ? path.join(ROOT, 'skills', ref.name, 'SKILL.md')
+      : path.join(ROOT, ref.base, ref.name, 'SKILL.md');
+    const reason = validateTarget(expectedFile);
+    if (!reason) continue;
 
-  if (IS_MOTHER_REPO || fs.existsSync(targetSkillBase)) {
-    for (const match of content.matchAll(skillRefPattern)) {
-      const skillName = match[1];
-      const expectedFile = path.join(targetSkillBase, skillName, 'SKILL.md');
-      const reason = validateTarget(expectedFile);
-      if (reason) {
-        failures.push({
-          file: 'AGENTS.md',
-          line: lineAt(content, match.index),
-          reference: match[0],
-          reason: `路由中引用的技能文件不可用：${reason}`,
-          fix: IS_MOTHER_REPO
-            ? `请确认母版库中存在 skills/${skillName}/SKILL.md`
-            : '请运行 `airules update` 补齐缺失的配套 Skills',
-        });
-      }
-    }
+    failures.push({
+      file: 'AGENTS.md',
+      line: ref.line,
+      reference: ref.raw,
+      reason: `路由中引用的技能文件不可用：${reason}`,
+      fix: IS_MOTHER_REPO
+        ? `请确认母版库中存在 skills/${ref.name}/SKILL.md`
+        : `请运行 \`airules update --skill-dir ${ref.base}\` 补齐缺失的 Skill，或修正 AGENTS.md 中的技能路径`,
+    });
   }
 }
 
-/** 校验 skills/*\/SKILL.md（母版）或 .airules/skills/*\/SKILL.md（业务项目已安装时）的 YAML frontmatter。 */
-function checkSkills() {
-  const skillsRoot = IS_MOTHER_REPO
-    ? path.join(ROOT, 'skills')
-    : path.join(ROOT, '.airules', 'skills');
+/** 提取 AGENTS.md 中引用的 <skill-dir>/<name>/SKILL.md（如 .agents/skills）。 */
+function extractAgentsSkillRefs(content) {
+  const refs = [];
+  for (const match of content.matchAll(/([A-Za-z0-9_./-]*skills)\/([a-z0-9-]+)\/SKILL\.md/g)) {
+    if (match[1].startsWith('//')) continue;
+    refs.push({
+      raw: match[0],
+      base: match[1].replace(/^\.\//, ''),
+      name: match[2],
+      line: lineAt(content, match.index),
+    });
+  }
+  return refs;
+}
 
-  if (!fs.existsSync(skillsRoot)) {
-    if (IS_MOTHER_REPO) {
+/** 递归扫描一级 Skill 目录内部的更深层子目录，找出所有违规嵌套的 SKILL.md。 */
+function findNestedSkillFiles(skillDir) {
+  const nested = [];
+  function walk(currentDir, depth) {
+    let entries;
+    try {
+      entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (IGNORED_DIRS.has(entry.name)) continue;
+      const fullPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath, depth + 1);
+      } else if (depth >= 1 && entry.isFile() && entry.name.toLowerCase() === 'skill.md') {
+        nested.push(fullPath);
+      }
+    }
+  }
+  walk(skillDir, 0);
+  return nested;
+}
+
+/** 校验某个 skillsRoot 的一级目录结构、无散落 .md、无更深层嵌套 SKILL.md，以及下属 Skill 定义。 */
+function validateSkillsRoot(skillsRoot, { scanAll = true, requireNonEmpty = false, referencedNames = new Set() } = {}) {
+  const entries = fs
+    .readdirSync(skillsRoot, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  // 1. 禁止 skillsRoot 下存在非目录的散落 .md 文件
+  for (const entry of entries) {
+    if (!entry.isDirectory() && entry.name.toLowerCase().endsWith('.md')) {
+      const strayFile = path.join(skillsRoot, entry.name);
+      failures.push({
+        file: rel(strayFile),
+        line: 1,
+        reference: rel(strayFile),
+        reason: `Skills 根目录 "${rel(skillsRoot)}/" 仅允许 <skill-name>/SKILL.md 一级目录结构，禁止散落 Markdown 文件`,
+        fix: `请移除散落文件 "${entry.name}"，或将其归入规范的一级 Skill 子目录（${rel(skillsRoot)}/<skill-name>/SKILL.md）`,
+      });
+    }
+  }
+
+  const dirs = entries.filter((entry) => entry.isDirectory() && !IGNORED_DIRS.has(entry.name));
+  if (requireNonEmpty && dirs.length === 0) {
+    failures.push({
+      file: `${rel(skillsRoot)}/`,
+      line: 1,
+      reference: `${rel(skillsRoot)}/`,
+      reason: `${rel(skillsRoot)}/ 目录下未发现任何 Skill 子目录`,
+      fix: `请在 ${rel(skillsRoot)}/<skill-name>/ 下提供 SKILL.md`,
+    });
+    return;
+  }
+
+  for (const dir of dirs) {
+    const skillDir = path.join(skillsRoot, dir.name);
+    const shouldCheck = scanAll || dir.name.startsWith('airules-') || referencedNames.has(dir.name);
+    if (!shouldCheck) continue;
+
+    // 2. 禁止一级 Skill 子目录内部嵌套更深层的 SKILL.md
+    for (const nestedFile of findNestedSkillFiles(skillDir)) {
+      failures.push({
+        file: rel(nestedFile),
+        line: 1,
+        reference: rel(nestedFile),
+        reason: `Skill 目录仅允许一级结构（${rel(skillsRoot)}/<skill-name>/SKILL.md），检测到违规嵌套的 SKILL.md`,
+        fix: `请将嵌套技能提升至一级目录（${rel(skillsRoot)}/<skill-name>/SKILL.md）或删除多余的嵌套 SKILL.md`,
+      });
+    }
+
+    validateSkillDir(skillDir);
+  }
+}
+
+/** 校验 skills/*\/SKILL.md（母版）或业务项目实际安装的 Skill 一级结构与 YAML frontmatter。 */
+function checkSkills() {
+  if (IS_MOTHER_REPO) {
+    const skillsRoot = path.join(ROOT, 'skills');
+    if (!fs.existsSync(skillsRoot)) {
       failures.push({
         file: 'skills/',
         line: 1,
@@ -355,85 +440,130 @@ function checkSkills() {
         reason: '母版库缺少 skills/ 目录',
         fix: '请恢复 skills/ 目录及内置 Skill 定义文件',
       });
+      return;
     }
+    validateSkillsRoot(skillsRoot, { scanAll: true, requireNonEmpty: true });
     return;
   }
 
-  const dirs = fs
-    .readdirSync(skillsRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const rootAgents = path.join(ROOT, 'AGENTS.md');
+  const rootConfigs = new Map();
+  const ensureRoot = (base, scanAll) => {
+    const absRoot = path.join(ROOT, base);
+    if (!fs.existsSync(absRoot) || !fs.statSync(absRoot).isDirectory()) return null;
+    const key = path.normalize(absRoot).toLowerCase();
+    if (!rootConfigs.has(key)) {
+      rootConfigs.set(key, { absRoot, scanAll, referencedNames: new Set() });
+    } else if (scanAll) {
+      rootConfigs.get(key).scanAll = true;
+    }
+    return rootConfigs.get(key);
+  };
 
-  if (IS_MOTHER_REPO && dirs.length === 0) {
+  if (fs.existsSync(rootAgents)) {
+    for (const ref of extractAgentsSkillRefs(fs.readFileSync(rootAgents, 'utf8'))) {
+      const cfg = ensureRoot(ref.base, true);
+      if (cfg) cfg.referencedNames.add(ref.name);
+    }
+  }
+
+  for (const base of KNOWN_SKILL_BASES) {
+    ensureRoot(base, base === DEFAULT_SKILL_BASE);
+  }
+
+  for (const cfg of rootConfigs.values()) {
+    validateSkillsRoot(cfg.absRoot, {
+      scanAll: cfg.scanAll,
+      requireNonEmpty: false,
+      referencedNames: cfg.referencedNames,
+    });
+  }
+}
+
+function validateSkillDir(skillDir) {
+  const dirName = path.basename(skillDir);
+  const skillFile = path.join(skillDir, 'SKILL.md');
+  const relSkillFile = rel(skillFile);
+
+  if (!fs.existsSync(skillFile)) {
     failures.push({
-      file: 'skills/',
+      file: rel(skillDir),
       line: 1,
-      reference: 'skills/',
-      reason: '母版库 skills/ 目录下未发现任何 Skill 子目录',
-      fix: '请在 skills/<skill-name>/ 下提供 SKILL.md',
+      reference: `${rel(skillDir)}/SKILL.md`,
+      reason: `Skill 目录 "${dirName}" 缺少 SKILL.md`,
+      fix: `请在 ${rel(skillDir)}/ 下补充含 name 与 description frontmatter 的 SKILL.md`,
     });
     return;
   }
 
-  for (const dir of dirs) {
-    const skillDir = path.join(skillsRoot, dir.name);
-    const skillFile = path.join(skillDir, 'SKILL.md');
-    const relSkillFile = rel(skillFile);
+  skillCheckCount += 1;
+  const content = fs.readFileSync(skillFile, 'utf8');
+  const fm = parseFrontmatter(content);
 
-    if (!fs.existsSync(skillFile)) {
+  if (!fm) {
+    failures.push({
+      file: relSkillFile,
+      line: 1,
+      reference: 'frontmatter',
+      reason: 'SKILL.md 缺少顶部 YAML frontmatter（--- ... ---）',
+      fix: '请在文件顶部添加包含 name 和 description 字段的 YAML frontmatter',
+    });
+    return;
+  }
+
+  const nameVal = fm.data?.name?.value?.trim() ?? '';
+  const descVal = fm.data?.description?.value?.trim() ?? '';
+
+  if (!nameVal) {
+    failures.push({
+      file: relSkillFile,
+      line: fm.data?.name?.line ?? 1,
+      reference: 'name',
+      reason: 'SKILL.md frontmatter 缺少非空 name 字段',
+      fix: `请在 frontmatter 中设置 name: ${dirName}`,
+    });
+  } else if (nameVal !== dirName) {
+    failures.push({
+      file: relSkillFile,
+      line: fm.data.name.line,
+      reference: `name: ${nameVal}`,
+      reason: `SKILL.md 的 name（"${nameVal}"）与所在目录名（"${dirName}"）不一致`,
+      fix: `请将 frontmatter 中的 name 与目录名保持一致（"${dirName}"）`,
+    });
+  }
+
+  if (!descVal) {
+    failures.push({
+      file: relSkillFile,
+      line: fm.data?.description?.line ?? 1,
+      reference: 'description',
+      reason: 'SKILL.md frontmatter 缺少非空 description 字段',
+      fix: '请在 frontmatter 中补充清晰的 description（说明用途与触发时机）',
+    });
+  }
+
+  if (MANUAL_ONLY_SKILLS.has(dirName)) {
+    const disableModelEntry = fm.data?.['disable-model-invocation'];
+    const disableModelVal = disableModelEntry?.value?.trim().toLowerCase() ?? '';
+    if (disableModelVal !== 'true') {
       failures.push({
-        file: rel(skillDir),
-        line: 1,
-        reference: `${rel(skillDir)}/SKILL.md`,
-        reason: `Skill 目录 "${dir.name}" 缺少 SKILL.md`,
-        fix: `请在 ${rel(skillDir)}/ 下补充含 name 与 description frontmatter 的 SKILL.md`,
+        file: relSkillFile,
+        line: disableModelEntry?.line ?? 1,
+        reference: 'disable-model-invocation',
+        reason: `手动触发技能 "${dirName}" 的 frontmatter 必须声明 disable-model-invocation: true`,
+        fix: '请在顶部 YAML frontmatter 中添加 `disable-model-invocation: true`，防止模型自动调用',
       });
-      continue;
     }
 
-    skillCheckCount += 1;
-    const content = fs.readFileSync(skillFile, 'utf8');
-    const fm = parseFrontmatter(content);
-
-    if (!fm) {
+    const disableSlashEntry = fm.data?.['disable-slash-command'];
+    const disableSlashVal = disableSlashEntry?.value?.trim().toLowerCase() ?? '';
+    if (disableSlashVal === 'true') {
       failures.push({
         file: relSkillFile,
-        line: 1,
-        reference: 'frontmatter',
-        reason: 'SKILL.md 缺少顶部 YAML frontmatter（--- ... ---）',
-        fix: '请在文件顶部添加包含 name 和 description 字段的 YAML frontmatter',
-      });
-      continue;
-    }
-
-    const nameVal = fm.data?.name?.value?.trim() ?? '';
-    const descVal = fm.data?.description?.value?.trim() ?? '';
-
-    if (!nameVal) {
-      failures.push({
-        file: relSkillFile,
-        line: fm.data?.name?.line ?? 1,
-        reference: 'name',
-        reason: 'SKILL.md frontmatter 缺少非空 name 字段',
-        fix: `请在 frontmatter 中设置 name: ${dir.name}`,
-      });
-    } else if (nameVal !== dir.name) {
-      failures.push({
-        file: relSkillFile,
-        line: fm.data.name.line,
-        reference: `name: ${nameVal}`,
-        reason: `SKILL.md 的 name（"${nameVal}"）与所在目录名（"${dir.name}"）不一致`,
-        fix: `请将 frontmatter 中的 name 与目录名保持一致（"${dir.name}"）`,
-      });
-    }
-
-    if (!descVal) {
-      failures.push({
-        file: relSkillFile,
-        line: fm.data?.description?.line ?? 1,
-        reference: 'description',
-        reason: 'SKILL.md frontmatter 缺少非空 description 字段',
-        fix: '请在 frontmatter 中补充清晰的 description（说明用途与触发时机）',
+        line: disableSlashEntry.line,
+        reference: 'disable-slash-command: true',
+        reason: `手动触发技能 "${dirName}" 严禁声明 disable-slash-command: true（会导致无法通过 /${dirName} 手动触发）`,
+        fix: '请删除 frontmatter 中的 `disable-slash-command: true`',
       });
     }
   }
@@ -531,7 +661,7 @@ function checkZeroCoupling(markdownFiles) {
           line: lineAt(content, match.index),
           reference: match[0].trim(),
           reason: `AGENTS.md 与 docs/ 不得耦合母版库专属路径 "${label}"（避免复制到业务项目出现死链）`,
-          fix: `请移除此处对 "${label}" 的引用（业务项目 Skill 路径应写 .airules/skills/...），母版库专属说明应只写在根目录 README.md`,
+          fix: `请移除此处对 "${label}" 的引用（业务项目 Skill 路径应写 .agents/skills/...），母版库专属说明应只写在根目录 README.md`,
         });
       }
     }
@@ -806,6 +936,7 @@ function extractDesignColorTokens(content, declaredMode) {
 function checkDesignDoc(file, content, frontmatter) {
   const r = rel(file);
   const status = frontmatter?.data?.status?.value ?? 'unknown';
+  if (status === 'disabled') return;
   const declaredMode = frontmatter?.data?.mode?.value ?? 'dual';
   const lines = content.split(/\r?\n/);
 
@@ -942,13 +1073,13 @@ function checkTemplatesAndOnboarding(markdownFiles) {
 
     if (frontmatter?.data?.status) {
       const { value: status, line } = frontmatter.data.status;
-      if (status !== 'template' && status !== 'locked') {
+      if (status !== 'template' && status !== 'locked' && status !== 'disabled') {
         failures.push({
           file: r,
           line,
           reference: `status: ${status}`,
-          reason: 'frontmatter status 仅允许 template 或 locked',
-          fix: '请将顶部 YAML frontmatter 中的 status 改为 template（未初始化）或 locked（已确认锁定）',
+          reason: 'frontmatter status 仅允许 template、locked 或 disabled',
+          fix: '请将顶部 YAML frontmatter 中的 status 改为 template（未初始化）、locked（已确认锁定）或 disabled（显式关闭，如纯后端项目的 DESIGN.md）',
         });
       } else if (status === 'locked') {
         checkLockedPlaceholders(file, content);
