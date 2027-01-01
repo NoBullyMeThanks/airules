@@ -6,7 +6,7 @@
  *   git config core.hooksPath scripts/git-hooks
  *
  * 拦截规则：
- *   - pre-commit：禁止在 main 直接提交（放行合并冲突收尾）、校验分支命名、拦截敏感文件、改动文档时自动运行 scripts/check-docs.mjs
+ *   - pre-commit：禁止在 main 直接提交（放行合并冲突收尾）、校验分支命名、拦截敏感文件、改动规范文档时自动运行 scripts/check-docs.mjs
  *   - commit-msg：强制 Conventional Commits 提交信息格式（放行 Git 自动生成的 Merge/Revert）
  *   - pre-push  ：禁止强推或删除 main、合入 main 须为 --no-ff 合并节点、禁止删改已发 v* Tag、校验 vX.Y.Z 须为 main 合并节点上的附注 Tag
  */
@@ -15,6 +15,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const ZERO_SHA = '0000000000000000000000000000000000000000';
 const ALLOWED_BRANCH_RE = /^(main|dev|feature\/[a-z0-9][a-z0-9._/-]*|hotfix\/(v\d+\.\d+\.\d+|[a-z0-9][a-z0-9._-]*))$/;
@@ -112,29 +115,47 @@ function handlePreCommit() {
     ]);
   }
 
-  // 3. 文档改动时自动执行 scripts/check-docs.mjs
-  const checkDocsPath = path.join(repoRoot, 'scripts', 'check-docs.mjs');
-  if (fs.existsSync(checkDocsPath)) {
-    const stagedAllRes = runGit(['diff', '--cached', '--name-only', '--diff-filter=ACMRD', '-z'], repoRoot);
-    const stagedAll = stagedAllRes.status === 0 ? stagedAllRes.stdout.split('\0').filter(Boolean) : [];
-    const touchesDocs = stagedAll.some((file) => {
-      const normalized = file.replaceAll('\\', '/');
-      return (
-        normalized.toLowerCase().endsWith('.md') ||
-        normalized === 'scripts/check-docs.mjs' ||
-        normalized === 'DESIGN模板画廊.html'
-      );
-    });
+  // 3. 规范文档改动时自动执行 scripts/check-docs.mjs（脚本缺失时显式拦截，杜绝静默放行）
+  const checkDocsPath = path.resolve(SCRIPT_DIR, '..', 'check-docs.mjs');
+  const isMotherRepo = fs.existsSync(path.join(repoRoot, 'DESIGN模板画廊.html'));
+  const stagedAllRes = runGit(['diff', '--cached', '--name-only', '--diff-filter=ACMRD', '-z'], repoRoot);
+  const stagedAll = stagedAllRes.status === 0 ? stagedAllRes.stdout.split('\0').filter(Boolean) : [];
+  const touchedDocFiles = stagedAll.filter((file) => {
+    const normalized = file.replaceAll('\\', '/');
+    if (
+      normalized === 'AGENTS.md' ||
+      normalized === 'docs/README.md' ||
+      normalized === 'scripts/check-docs.mjs' ||
+      normalized === 'DESIGN模板画廊.html'
+    ) {
+      return true;
+    }
+    if (isMotherRepo) {
+      return normalized === 'README.md' || normalized.startsWith('docs/');
+    }
+    return (
+      normalized.startsWith('docs/design-rules/') ||
+      normalized.startsWith('docs/specs/') ||
+      normalized.startsWith('docs/workflow/')
+    );
+  });
 
-    if (touchesDocs) {
-      const check = spawnSync(process.execPath, [checkDocsPath, '--root', repoRoot], {
-        cwd: repoRoot,
-        stdio: 'inherit',
-        windowsHide: true,
-      });
-      if (check.status !== 0) {
-        fail('文档校验未通过，请修复上述错误后再提交');
-      }
+  if (touchedDocFiles.length > 0) {
+    if (!fs.existsSync(checkDocsPath)) {
+      fail('规范文档体检脚本 scripts/check-docs.mjs 缺失，无法校验本次文档改动', [
+        `本次涉及规范文件：${touchedDocFiles.join(', ')}`,
+        '请先从 Git 恢复 scripts/check-docs.mjs，或运行 `airules update` 补齐后再提交。',
+        '若本项目已决定卸载 airules 钩子，请运行 `airules uninstall` 或 `git config --local --unset core.hooksPath`。',
+      ]);
+    }
+
+    const check = spawnSync(process.execPath, [checkDocsPath, '--root', repoRoot], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+      windowsHide: true,
+    });
+    if (check.status !== 0) {
+      fail('文档校验未通过，请按上方每条 FAIL 的「原因」与「建议」修复后再提交');
     }
   }
 }
