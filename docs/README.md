@@ -1,6 +1,6 @@
 # docs/ — 文档索引与维护约定
 
-根目录 [AGENTS.md](../AGENTS.md) 负责全局硬规则与按场景路由；具体审美规范、技术提案与发布/护栏细则以本目录文档为准，执行类闭环（接入、实证验收、去水自审）由 `.agents/skills/` 下的 3 个配套 Skill 承接（`airules-setup`、`airules-verify`、`airules-review`）。
+根目录 [AGENTS.md](../AGENTS.md) 负责全局硬规则与按场景路由；具体审美规范、技术提案与发布/护栏细则以本目录文档为准，执行类闭环（接入、升级、实证验收、去水自审）由 `.agents/skills/` 下的 4 个配套 Skill 承接（`airules-setup`、`airules-update`、`airules-verify`、`airules-review`）。
 
 ## 文档清单
 

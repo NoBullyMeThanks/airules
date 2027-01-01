@@ -1,20 +1,22 @@
 ---
 name: airules-setup
 description: >-
-  Manual-only setup, update, verification, or uninstall of the airules personal
-  design system and engineering workflow kit (AGENTS.md, docs/, scripts/,
+  Manual-only initial setup or clean uninstall of the airules personal design
+  system and engineering workflow kit (AGENTS.md, docs/, scripts/,
   .agents/skills/) in the current workspace. Triggered ONLY when the user
   manually invokes /airules-setup; never auto-invoke on model initiative.
 disable-model-invocation: true
 ---
 
-# airules 项目规范接入、升级与卸载 Skill
+# airules 新项目首次接入与卸载 Skill
 
-用确定性 CLI（`airules`）在当前项目目录完成文件同步或清理，再由 Agent 完成项目简介补全、`AGENTS.md` 智能合并与冷启动引导。
+面向**新项目首次接入**（或完整卸载）：用确定性 CLI（`airules`）在当前项目目录落盘或清理套件，再由 Agent 完成项目简介补全、`AGENTS.md` 无损合并与冷启动引导。
+
+> 若目标项目**已接入过 `airules`** 需要同步更新与迁移修复，请改用 `/airules-update`。
 
 ## 执行原则
 
-1. **绝不手写规范正文**：始终通过 CLI 同步 `docs/`、`scripts/` 与项目内 `.agents/skills/`（包含 `airules-setup`、`airules-verify`、`airules-review`），严禁凭记忆复制或改写通用规范。
+1. **绝不手写规范正文**：始终通过 CLI 同步 `docs/`、`scripts/` 与项目内 `.agents/skills/`（包含 `airules-setup`、`airules-update`、`airules-verify`、`airules-review`），严禁凭记忆复制或改写通用规范。
 2. **仅作用于当前项目，绝不写全局目录**：所有命令只写入当前项目目录，**严禁**写入 `~/.agents/skills/` 或任何用户主目录路径，也不要为其他工具创建任何软链或目录联接桥。
 3. **严禁破坏性覆盖**：绝不覆盖业务项目原有的 `AGENTS.md`、已有业务代码或已标记 `status: locked` 的模板文档。
 4. **严守冷启动红线**：安装完成后，未经用户明确确认，**不得擅自**将 `DESIGN.md` 或 `release-and-deploy.md` 改为 `status: locked`。
@@ -51,16 +53,11 @@ airules status
     ```bash
     airules init
     ```
-- **升级已有接入项目**（用户明确要求同步/更新母版规范与 Skills）：
-  ```bash
-  airules update
-  ```
-  > `airules update` 会自动保护已锁定（`status: locked`）或显式关闭（`status: disabled`）的 `DESIGN.md` 与 `release-and-deploy.md`。
-  > 若母版新增了规范文档而项目的 `docs/README.md` 受保护未覆盖，体检会提示“孤儿文档”：保留原有业务文档索引，把新增文档链接合并进 `docs/README.md`，并核对 `AGENTS.md` 是否需要补入新路由；严禁为图省事用 `--force` 覆盖业务索引。
+- **已接入项目需要升级**：直接改用 `/airules-update`（执行升级同步、清理旧版残留、合并 `docs/README.md` 与 `AGENTS.md` 路由以及修复体检报错）。
 - **卸载当前项目的 airules**（用户明确要求移除）：
   - 先运行 `airules uninstall --dry-run` 预览将被删除与受保护保留的清单，确认后再执行 `airules uninstall`。
 
-### 第 3 步：智能收尾 `AGENTS.md`（接入/更新场景）
+### 第 3 步：智能收尾 `AGENTS.md`（首次接入场景）
 
 根据项目根目录现状二选一处理：
 
@@ -82,7 +79,7 @@ airules check
 ```
 
 向用户输出简明报告，包含：
-1. 同步结果（新增 / 更新 / 受保护跳过的文件数，确认 3 个 Skills 已落盘）与 `airules check` 结论；
+1. 同步结果（新增 / 受保护跳过的文件数，确认 4 个 Skills 已落盘）与 `airules check` 结论；
 2. 已探测到的项目形态（Web / Electron / Tauri）及可用的启动、类型检查、Lint 命令（若 `package.json` 尚无 `airules:gate` 脚本，可询问是否需要配置一条快速推送门禁）；
 3. 询问用户是否需要立刻推进初始化：
    - **UI 视觉主题**：

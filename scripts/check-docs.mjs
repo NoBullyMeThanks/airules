@@ -28,7 +28,7 @@ const DOCS_REL = 'docs';
 const GOVERNED_SUBDIRS = ['design-rules', 'specs', 'workflow'];
 const DEFAULT_SKILL_BASE = '.agents/skills';
 const KNOWN_SKILL_BASES = [DEFAULT_SKILL_BASE, '.claude/skills', '.cursor/skills'];
-const MANUAL_ONLY_SKILLS = new Set(['airules-setup', 'airules-verify', 'airules-review']);
+const MANUAL_ONLY_SKILLS = new Set(['airules-setup', 'airules-update', 'airules-verify', 'airules-review']);
 const MOTHER_ONLY_PATTERNS = [
   { label: 'bin/airules.mjs', regex: /\bbin\/airules\.mjs\b/g },
   { label: 'DESIGN模板画廊.html', regex: /DESIGN模板画廊\.html/g },
@@ -993,18 +993,33 @@ function checkDesignDoc(file, content, frontmatter) {
 
     for (const textKey of textKeys) {
       if (!tokens[textKey]) continue;
+      const failedSurfaces = [];
       for (const surfaceKey of surfaces) {
         contrastCheckCount += 1;
         const ratio = contrastRatio(tokens[textKey], tokens[surfaceKey]);
         if (ratio < 4.5) {
-          failures.push({
-            file: r,
-            line: tokens[textKey].line,
-            reference: `${label} ${textKey}(${tokens[textKey].raw}) / ${surfaceKey}(${tokens[surfaceKey].raw})`,
-            reason: `文字对比度 ${ratio.toFixed(2)}:1 低于 WCAG AA 4.5:1 底线`,
-            fix: `请调整 ${label}下的 ${textKey} 或 ${surfaceKey} 明度差，使文字对比度达到 ≥ 4.5:1`,
-          });
+          failedSurfaces.push({ surfaceKey, raw: tokens[surfaceKey].raw, ratio });
         }
+      }
+      if (failedSurfaces.length === 1) {
+        const only = failedSurfaces[0];
+        failures.push({
+          file: r,
+          line: tokens[textKey].line,
+          reference: `${label} ${textKey}(${tokens[textKey].raw}) / ${only.surfaceKey}(${only.raw})`,
+          reason: `文字对比度 ${only.ratio.toFixed(2)}:1 低于 WCAG AA 4.5:1 底线`,
+          fix: `请调整 ${label}下的 ${textKey} 或 ${only.surfaceKey} 明度差，使文字对比度达到 ≥ 4.5:1`,
+        });
+      } else if (failedSurfaces.length > 1) {
+        const worst = failedSurfaces.reduce((min, cur) => (cur.ratio < min.ratio ? cur : min));
+        const surfaceSummary = failedSurfaces.map((item) => `${item.surfaceKey}(${item.raw})`).join(', ');
+        failures.push({
+          file: r,
+          line: tokens[textKey].line,
+          reference: `${label} ${textKey}(${tokens[textKey].raw}) / ${failedSurfaces.length} 个背景层`,
+          reason: `文字对比度低于 WCAG AA 4.5:1 底线（最低 ${worst.ratio.toFixed(2)}:1 @ ${worst.surfaceKey}；涉及：${surfaceSummary}）`,
+          fix: `请提高 ${label}下 ${textKey} 与上述背景层的明度差，使对比度均达到 ≥ 4.5:1`,
+        });
       }
     }
 
@@ -1023,18 +1038,33 @@ function checkDesignDoc(file, content, frontmatter) {
     }
 
     if (tokens['--color-border-strong']) {
+      const failedSurfaces = [];
       for (const surfaceKey of surfaces) {
         contrastCheckCount += 1;
         const ratio = contrastRatio(tokens['--color-border-strong'], tokens[surfaceKey]);
         if (ratio < 3.0) {
-          failures.push({
-            file: r,
-            line: tokens['--color-border-strong'].line,
-            reference: `${label} --color-border-strong(${tokens['--color-border-strong'].raw}) / ${surfaceKey}(${tokens[surfaceKey].raw})`,
-            reason: `交互控件边框对比度 ${ratio.toFixed(2)}:1 低于 WCAG 非文本 3.0:1 底线`,
-            fix: `请提高 ${label}下 --color-border-strong 与 ${surfaceKey} 的明度/不透明度差，使对比度达到 ≥ 3.0:1`,
-          });
+          failedSurfaces.push({ surfaceKey, raw: tokens[surfaceKey].raw, ratio });
         }
+      }
+      if (failedSurfaces.length === 1) {
+        const only = failedSurfaces[0];
+        failures.push({
+          file: r,
+          line: tokens['--color-border-strong'].line,
+          reference: `${label} --color-border-strong(${tokens['--color-border-strong'].raw}) / ${only.surfaceKey}(${only.raw})`,
+          reason: `交互控件边框对比度 ${only.ratio.toFixed(2)}:1 低于 WCAG 非文本 3.0:1 底线`,
+          fix: `请提高 ${label}下 --color-border-strong 与 ${only.surfaceKey} 的明度/不透明度差，使对比度达到 ≥ 3.0:1`,
+        });
+      } else if (failedSurfaces.length > 1) {
+        const worst = failedSurfaces.reduce((min, cur) => (cur.ratio < min.ratio ? cur : min));
+        const surfaceSummary = failedSurfaces.map((item) => `${item.surfaceKey}(${item.raw})`).join(', ');
+        failures.push({
+          file: r,
+          line: tokens['--color-border-strong'].line,
+          reference: `${label} --color-border-strong(${tokens['--color-border-strong'].raw}) / ${failedSurfaces.length} 个背景层`,
+          reason: `交互控件边框对比度低于 WCAG 非文本 3.0:1 底线（最低 ${worst.ratio.toFixed(2)}:1 @ ${worst.surfaceKey}；涉及：${surfaceSummary}）`,
+          fix: `请提高 ${label}下 --color-border-strong 的明度/不透明度，使其与上述背景层对比度均达到 ≥ 3.0:1`,
+        });
       }
     }
 

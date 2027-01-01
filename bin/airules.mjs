@@ -26,7 +26,7 @@ const COPY_DIRS = ['docs', 'scripts'];
 const HOOKS_PATH_VALUE = 'scripts/git-hooks';
 const DEFAULT_SKILL_BASE_REL = '.agents/skills';
 const LEGACY_SKILL_DIR_REL = '.airules/skills';
-const REQUIRED_SKILLS = ['airules-setup', 'airules-verify', 'airules-review'];
+const REQUIRED_SKILLS = ['airules-setup', 'airules-update', 'airules-verify', 'airules-review'];
 const LEGACY_MANAGED_FILES = ['docs/workflow/git-workflow.md'];
 const PENDING_AGENTS_FILE = 'AGENTS.airules.md';
 const EXECUTABLE_FILES = new Set([
@@ -145,8 +145,8 @@ const COMMAND_HELP = {
   --hooks              若未配置自定义 core.hooksPath，自动启用 ${HOOKS_PATH_VALUE}
   --no-skill           不同步更新配套 Skills
   --skill-dir <dir>    自定义 Skills 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
-  --overwrite-locked   允许覆盖已锁定或已填写的模板文档（DESIGN.md / release-and-deploy.md）
-  --force              忽略 Git 未提交保护、docs/README.md 定制保护与模板保护，强制按母版覆写（谨慎使用）
+  --overwrite-locked   显式允许覆盖已锁定或已填写的模板文档（DESIGN.md / release-and-deploy.md）
+  --force              忽略 Git 未提交保护与 docs/README.md 定制保护，强制同步通用规范与脚本（仍自动保护已锁定/已填写模板；重置模板须显式加 --overwrite-locked）
   --dry-run            仅预览变更与受保护文件清单，不写入磁盘或修改 Git 配置
   --no-check           跳过更新后的自动文档体检
   -h, --help           显示本命令帮助
@@ -680,6 +680,23 @@ function handleSync(args, { isUpdate }) {
   const targetRoot = resolveTargetDir(opts.target, { forbidMother: true });
   assertMotherIntegrity({ requireSkill: !opts.noSkill });
 
+  if (!isUpdate) {
+    const destAgentsPath = path.join(targetRoot, 'AGENTS.md');
+    const hasIntegratedAgents =
+      fs.existsSync(destAgentsPath) && isAgentsIntegrated(fs.readFileSync(destAgentsPath, 'utf8'));
+    const hasDocsIndex = fs.existsSync(path.join(targetRoot, CUSTOM_INDEX_FILE));
+    const hasCheckScript = fs.existsSync(path.join(targetRoot, 'scripts', 'check-docs.mjs'));
+
+    if (hasIntegratedAgents || (hasDocsIndex && hasCheckScript)) {
+      console.log(`[airules] 检测到目标项目已接入 airules（未修改任何文件）：${targetRoot}\n`);
+      console.log('建议改用升级流程：');
+      console.log('  1. 同步最新通用规范、脚本与 Skills：airules update --hooks');
+      console.log('  2. 若升级后存在旧版残留或体检报错，在 AI 对话中输入 /airules-update 自动完成收尾');
+      console.log('  3. 只读查看当前接入状态：airules status');
+      return;
+    }
+  }
+
   const dirtyMap = isUpdate ? readGitDirtyMap(targetRoot) : null;
   const plannedWrites = [];
   const dirtyConflicts = [];
@@ -718,7 +735,7 @@ function handleSync(args, { isUpdate }) {
 
       if (PROTECTED_TEMPLATES.has(relPosix)) {
         const protectReason = getTemplateProtectionReason(destPath);
-        if (protectReason && !opts.overwriteLocked && !opts.force) {
+        if (protectReason && !opts.overwriteLocked) {
           report.protectedTemplates.push(`${relPosix}（${protectReason}）`);
           continue;
         }
@@ -834,7 +851,7 @@ function handleSync(args, { isUpdate }) {
       dirtyConflicts,
       [
         '先运行 `git status` / `git diff` 确认改动，并 `git commit` 提交后再运行 `airules update`',
-        '若确定要丢弃这些本地修改并以母版覆写，请加 `--force` 参数重试（先加 `--dry-run` 预览更稳妥）',
+        '若确定要覆盖上述未提交的通用规范/脚本，可加 `--force` 参数重试（仍会自动保护已锁定/已填写的 DESIGN.md 与 release-and-deploy.md）',
       ],
     );
   }
@@ -894,7 +911,7 @@ function handleSync(args, { isUpdate }) {
   const sections = [
     [createdTitle, report.created],
     ['更新文件', report.updated],
-    ['受保护跳过（模板已锁定或已填写草稿；如需覆盖加 --overwrite-locked 或 --force）', report.protectedTemplates],
+    ['受保护跳过（模板已锁定或已填写草稿；如需重置模板请显式加 --overwrite-locked）', report.protectedTemplates],
     ['受保护跳过（项目自定义文件）', report.protectedCustom],
     ['已存在跳过（如需同步通用更新请运行 airules update）', report.skipped],
   ];
@@ -917,10 +934,9 @@ function handleSync(args, { isUpdate }) {
   }
 
   const legacySkillDirAbs = path.join(targetRoot, LEGACY_SKILL_DIR_REL);
-  if (
-    effectiveSkillBase !== LEGACY_SKILL_DIR_REL &&
-    pathExistsIncludingSymlink(legacySkillDirAbs)
-  ) {
+  const hasLegacySkillDir =
+    effectiveSkillBase !== LEGACY_SKILL_DIR_REL && pathExistsIncludingSymlink(legacySkillDirAbs);
+  if (hasLegacySkillDir) {
     console.log(
       `提示：检测到目标项目残留旧版技能目录 ${LEGACY_SKILL_DIR_REL}/（未自动删改）；默认技能目录现已统一为 ${DEFAULT_SKILL_BASE_REL}/，确认无需保留后可自行清理。`,
     );
@@ -949,23 +965,59 @@ function handleSync(args, { isUpdate }) {
   }
 
   // 6. 自动运行目标项目体检
+  let checkStatus = 0;
   if (!opts.dryRun && !opts.noCheck) {
     console.log('\n正在运行目标项目文档体检...');
-    const status = runCheckDocs(targetRoot);
-    if (status !== 0) process.exitCode = status;
+    checkStatus = runCheckDocs(targetRoot);
+    if (checkStatus !== 0) process.exitCode = checkStatus;
   }
 
+  // 7. 按项目真实状态输出精简后续步骤（已锁定/已启用的项不再重复提醒）
   const nextSteps = [];
-  if (!opts.hooks) {
-    nextSteps.push(`启用 Git 钩子：git config core.hooksPath ${HOOKS_PATH_VALUE}`);
-  }
-  nextSteps.push('首次 UI 开发前锁定 docs/design-rules/DESIGN.md（status: locked）');
-  nextSteps.push('首次发版前锁定 docs/workflow/release-and-deploy.md（status: locked）');
+  const needsUpgradeFollowup =
+    checkStatus !== 0 ||
+    legacyPresent.length > 0 ||
+    hasLegacySkillDir ||
+    staleSkillBases.length > 0 ||
+    (isUpdate && report.protectedCustom.length > 0 && report.created.some((f) => f.startsWith('docs/')));
 
-  console.log('\n后续步骤：');
-  nextSteps.forEach((step, idx) => {
-    console.log(`  ${idx + 1}. ${step}`);
-  });
+  if (isUpdate && needsUpgradeFollowup) {
+    nextSteps.push('在 AI 对话中手动输入 /airules-update，自动清理旧版残留、同步索引/路由并修复体检报错');
+  } else if (!isUpdate) {
+    nextSteps.push(
+      agentsOutcome === 'needs-merge'
+        ? `在 AI 对话中手动输入 /airules-setup，自动无损合并 ${pendingAgentsRel} 并完成冷启动引导`
+        : '在 AI 对话中手动输入 /airules-setup，补全项目简介并完成冷启动引导',
+    );
+  }
+
+  const topRes = runGit(['rev-parse', '--show-toplevel'], targetRoot);
+  if (topRes.status === 0 && path.resolve(topRes.stdout.trim()) === targetRoot) {
+    const hooksRes = runGit(['config', '--local', '--get', 'core.hooksPath'], targetRoot);
+    const currentHooksPath = hooksRes.status === 0 ? hooksRes.stdout.trim() : '';
+    if (!currentHooksPath && !(opts.hooks && !opts.dryRun)) {
+      nextSteps.push(`启用 Git 钩子：git config core.hooksPath ${HOOKS_PATH_VALUE}`);
+    }
+  }
+
+  const designStatus = readFrontmatterStatus(path.join(targetRoot, 'docs/design-rules/DESIGN.md'));
+  if (designStatus === 'template') {
+    nextSteps.push('首次 UI 开发前锁定 docs/design-rules/DESIGN.md（status: locked；纯后端可改为 status: disabled）');
+  }
+
+  const releaseStatus = readFrontmatterStatus(path.join(targetRoot, 'docs/workflow/release-and-deploy.md'));
+  if (releaseStatus === 'template') {
+    nextSteps.push('首次发版前锁定 docs/workflow/release-and-deploy.md（status: locked）');
+  }
+
+  if (nextSteps.length > 0) {
+    console.log('\n后续步骤：');
+    nextSteps.forEach((step, idx) => {
+      console.log(`  ${idx + 1}. ${step}`);
+    });
+  } else {
+    console.log('\n状态就绪：模板、钩子与体检均已到位，无需额外操作。');
+  }
 }
 
 function handleUninstall(args) {
