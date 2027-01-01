@@ -25,8 +25,8 @@ const MOTHER_ROOT = path.resolve(BIN_DIR, '..');
 const COPY_DIRS = ['docs', 'scripts'];
 const HOOKS_PATH_VALUE = 'scripts/git-hooks';
 const DEFAULT_SKILL_BASE_REL = '.airules/skills';
-const SKILL_NAME = 'airules-setup';
-const DEFAULT_SKILL_REL = `${DEFAULT_SKILL_BASE_REL}/${SKILL_NAME}`;
+const REQUIRED_SKILLS = ['airules-setup', 'airules-verify', 'airules-review'];
+const LEGACY_MANAGED_FILES = ['docs/workflow/git-workflow.md'];
 const PENDING_AGENTS_FILE = 'AGENTS.airules.md';
 const EXECUTABLE_FILES = new Set([
   'scripts/git-hooks/pre-commit',
@@ -69,12 +69,30 @@ function readPkgVersion() {
   }
 }
 
+function isMotherRepoDir(dirPath) {
+  return fs.existsSync(path.join(dirPath, 'bin', 'airules.mjs'));
+}
+
+function listMotherSkills() {
+  const skillsRoot = path.join(MOTHER_ROOT, 'skills');
+  if (!fs.existsSync(skillsRoot)) return [];
+  return fs
+    .readdirSync(skillsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+function findLegacyManagedFiles(targetRoot) {
+  return LEGACY_MANAGED_FILES.filter((relPosix) => pathExistsIncludingSymlink(path.join(targetRoot, relPosix)));
+}
+
 const COMMAND_HELP = {
   init: `用法：
   airules init [dir] [选项]
 
 说明：
-  将 AGENTS.md、docs/、scripts/ 与配套 Skill（默认 ${DEFAULT_SKILL_REL}）接入目标项目目录（默认当前目录 .）。
+  将 AGENTS.md、docs/、scripts/ 与配套 Skills（默认 ${DEFAULT_SKILL_BASE_REL}/，含 ${REQUIRED_SKILLS.join(' / ')}）接入目标项目目录（默认当前目录 .）。
 
 安全保护：
   - 绝不覆盖目标目录中已存在的任何文件（已有文件会跳过并在摘要中列出）
@@ -83,8 +101,8 @@ const COMMAND_HELP = {
 
 选项：
   --hooks             若目标是独立 Git 仓库根且未配置自定义 core.hooksPath，自动启用 ${HOOKS_PATH_VALUE}
-  --no-skill          不安装配套 Skill（${DEFAULT_SKILL_REL}）
-  --skill-dir <dir>   自定义 Skill 安装父目录（默认 ${DEFAULT_SKILL_BASE_REL}，例如 --skill-dir .agents/skills）
+  --no-skill          不安装配套 Skills（${DEFAULT_SKILL_BASE_REL}/）
+  --skill-dir <dir>   自定义 Skills 安装父目录（默认 ${DEFAULT_SKILL_BASE_REL}，例如 --skill-dir .agents/skills）
   --dry-run           仅预览将新增/跳过的文件与钩子操作，不写入磁盘或修改 Git 配置
   --no-check          跳过接入后的自动文档体检
   -h, --help          显示本命令帮助
@@ -98,7 +116,7 @@ const COMMAND_HELP = {
   airules update [dir] [选项]
 
 说明：
-  从母版库同步最新通用规范文档、脚本与配套 Skill 到目标目录（默认当前目录 .）。
+  从母版库同步最新通用规范文档、脚本与配套 Skills 到目标目录（默认当前目录 .）。
 
 安全保护（防止不可逆覆盖）：
   - Git 未提交保护：若待覆盖的文件存在未提交的本地修改，默认中止并列出冲突文件（需先 git commit 或加 --force）
@@ -108,8 +126,8 @@ const COMMAND_HELP = {
 
 选项：
   --hooks              若未配置自定义 core.hooksPath，自动启用 ${HOOKS_PATH_VALUE}
-  --no-skill           不同步更新配套 Skill
-  --skill-dir <dir>    自定义 Skill 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
+  --no-skill           不同步更新配套 Skills
+  --skill-dir <dir>    自定义 Skills 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
   --overwrite-locked   允许覆盖已锁定或已填写的模板文档（DESIGN.md / release-and-deploy.md）
   --force              忽略 Git 未提交保护、docs/README.md 定制保护与模板保护，强制按母版覆写（谨慎使用）
   --dry-run            仅预览变更与受保护文件清单，不写入磁盘或修改 Git 配置
@@ -135,12 +153,12 @@ const COMMAND_HELP = {
   - 钩子保护：仅当本地 core.hooksPath 恰好为 ${HOOKS_PATH_VALUE} 时才取消配置，自定义钩子不动
 
 选项：
-  --skill-dir <dir>   指定待清理的 Skill 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
+  --skill-dir <dir>   指定待清理的 Skills 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
   --remove-locked     同时删除已锁定或已填写的 DESIGN.md / release-and-deploy.md
   --remove-agents     强制删除目标目录中的 AGENTS.md（即使已自定义/合并）
   --force             忽略 Git 未提交保护，并一并删除自定义 docs/README.md、已锁定/草稿模板与 AGENTS.md（谨慎使用）
   --keep-hooks        保留 Git 仓库的 core.hooksPath 配置不取消
-  --keep-skill        保留配套 Skill 目录
+  --keep-skill        保留配套 Skills 目录
   --dry-run           仅预览将删除、受保护保留及冲突文件清单，不修改磁盘或 Git 配置
   -h, --help          显示本命令帮助
 
@@ -158,11 +176,11 @@ const COMMAND_HELP = {
   - 规范套件文件齐全度（缺失项与母版差异项）
   - AGENTS.md 接入状态与待合并提醒
   - DESIGN.md 与 release-and-deploy.md 的模板锁定状态
-  - 配套 Skill 安装与更新状态
-  - Git 当前分支、dev 分支与 core.hooksPath 钩子状态
+  - 配套 Skills 安装与更新状态
+  - Git 当前分支与 core.hooksPath 钩子状态
 
 选项：
-  --skill-dir <dir>   指定检查的 Skill 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
+  --skill-dir <dir>   指定检查的 Skills 父目录（默认 ${DEFAULT_SKILL_BASE_REL}）
   -h, --help          显示本命令帮助
 
 示例：
@@ -173,8 +191,9 @@ const COMMAND_HELP = {
 
 说明：
   运行目标目录（默认当前目录 .）的规范文档质量体检（scripts/check-docs.mjs），校验：
-  - AGENTS.md、docs/ 与 docs/README.md 是否齐全（杜绝空目录或删文件后假通过）
+  - AGENTS.md、docs/ 与 docs/README.md 结构及核心路由是否齐全
   - Markdown 本地链接与图片是否存在且大小写与磁盘一致
+  - skills/*/SKILL.md（或 .airules/skills/*/SKILL.md）YAML frontmatter 完整性
   - docs/ 目录与文件命名规范（kebab-case）及 docs/README.md 登记完整性（防孤儿文档）
   - status: locked 模板是否残留 <...> 占位符
   - DESIGN.md 中文字体回退链与 WCAG AA 色彩对比度自动计算
@@ -201,11 +220,11 @@ function printHelp(subcommand = null) {
   update / uninstall 内置防误删与防覆写保护（Git 未提交变更、已锁定/已编辑模板、自定义 docs/README.md 与 AGENTS.md）。
 
 命令：
-  init [dir]       接入 AGENTS.md、docs/、scripts/ 与配套 Skill（默认 ${DEFAULT_SKILL_REL}），不覆盖已有文件
-  update [dir]     同步母版库最新通用规范、脚本与 Skill（自动保护未提交变更、锁定模板与自定义文档）
-  uninstall [dir]  安全卸载当前项目中的 airules 套件、Skill 与 Git 钩子配置（保护业务文件与已定制内容）
-  status [dir]     查看目标项目的接入状态、模板锁定情况、Skill 与 Git 钩子状态（只读）
-  check [dir]      运行规范文档质量体检（链接、命名、登记、占位符、WCAG 对比度）
+  init [dir]       接入 AGENTS.md、docs/、scripts/ 与配套 Skills（默认 ${DEFAULT_SKILL_BASE_REL}/），不覆盖已有文件
+  update [dir]     同步母版库最新通用规范、脚本与 Skills（自动保护未提交变更、锁定模板与自定义文档）
+  uninstall [dir]  安全卸载当前项目中的 airules 套件、Skills 与 Git 钩子配置（保护业务文件与已定制内容）
+  status [dir]     查看目标项目的接入状态、模板锁定情况、Skills 与 Git 钩子状态（只读）
+  check [dir]      运行规范文档与 Skill 质量体检（链接、命名、登记、Skill 格式、占位符、WCAG 对比度）
   help [命令]      显示总帮助或指定子命令的详细用法与保护机制
 
 常用示例：
@@ -465,6 +484,9 @@ function describeDirtyRisk(dirtyMap, relPosix, srcPath, destPath) {
 
 function assertMotherIntegrity({ requireSkill }) {
   const missing = [];
+  if (!isMotherRepoDir(MOTHER_ROOT)) {
+    missing.push('bin/airules.mjs');
+  }
   if (!fs.existsSync(path.join(MOTHER_ROOT, 'AGENTS.md'))) {
     missing.push('AGENTS.md');
   }
@@ -473,8 +495,14 @@ function assertMotherIntegrity({ requireSkill }) {
       missing.push(`${dirRel}/`);
     }
   }
-  if (requireSkill && !fs.existsSync(path.join(MOTHER_ROOT, 'skills', SKILL_NAME, 'SKILL.md'))) {
-    missing.push(`skills/${SKILL_NAME}/SKILL.md`);
+  if (requireSkill) {
+    const motherSkills = listMotherSkills();
+    const expectedSkills = [...new Set([...REQUIRED_SKILLS, ...motherSkills])];
+    for (const skillName of expectedSkills) {
+      if (!fs.existsSync(path.join(MOTHER_ROOT, 'skills', skillName, 'SKILL.md'))) {
+        missing.push(`skills/${skillName}/SKILL.md`);
+      }
+    }
   }
 
   if (missing.length > 0) {
@@ -498,7 +526,7 @@ function resolveTargetDir(rawDir, { forbidMother = false } = {}) {
       ['请确认目录路径拼写正确，或先创建该目录后再执行命令'],
     );
   }
-  if (forbidMother && isSubPathOrSame(MOTHER_ROOT, targetRoot)) {
+  if (forbidMother && (isSubPathOrSame(MOTHER_ROOT, targetRoot) || isMotherRepoDir(targetRoot))) {
     exitWithError(
       '禁止对 airules 母版库自身或其子目录执行该操作',
       [`目标目录：${targetRoot}`, `母版库根：${MOTHER_ROOT}`],
@@ -508,25 +536,23 @@ function resolveTargetDir(rawDir, { forbidMother = false } = {}) {
   return targetRoot;
 }
 
-function resolveSkillPaths(targetRoot, customSkillDir) {
+function resolveSkillBase(targetRoot, customSkillDir) {
   const skillBaseAbs = customSkillDir
     ? path.resolve(targetRoot, customSkillDir)
     : path.join(targetRoot, '.airules', 'skills');
-  const destSkillDir = path.join(skillBaseAbs, SKILL_NAME);
 
-  if (isSubPathOrSame(MOTHER_ROOT, destSkillDir) || isSubPathOrSame(destSkillDir, MOTHER_ROOT)) {
+  if (isSubPathOrSame(MOTHER_ROOT, skillBaseAbs) || isSubPathOrSame(skillBaseAbs, MOTHER_ROOT)) {
     exitWithError(
-      'Skill 目标路径落在了 airules 母版库目录内，已拒绝操作',
-      [`计算出的 Skill 路径：${destSkillDir}`, `母版库目录：${MOTHER_ROOT}`],
+      'Skills 目标路径落在了 airules 母版库目录内，已拒绝操作',
+      [`计算出的 Skills 路径：${skillBaseAbs}`, `母版库目录：${MOTHER_ROOT}`],
       ['请修正 `--skill-dir` 参数，确保它指向业务项目内的目录（例如 `--skill-dir .agents/skills`）'],
     );
   }
 
   return {
     skillBaseAbs,
-    destSkillDir,
-    displaySkillDir: formatDisplayPath(targetRoot, destSkillDir),
-    isInsideTarget: isSubPathOrSame(targetRoot, destSkillDir),
+    displaySkillBase: formatDisplayPath(targetRoot, skillBaseAbs),
+    isInsideTarget: isSubPathOrSame(targetRoot, skillBaseAbs),
   };
 }
 
@@ -688,37 +714,40 @@ function handleSync(args, { isUpdate }) {
     }
   }
 
-  // 2. 规划配套 Skill 同步（默认 .airules/skills/airules-setup/）
+  // 2. 规划全部配套 Skills 同步（默认 .airules/skills/<skill>/）
   if (!opts.noSkill) {
-    const srcSkillDir = path.join(MOTHER_ROOT, 'skills', SKILL_NAME);
-    const { destSkillDir } = resolveSkillPaths(targetRoot, opts.skillDir);
-    for (const innerRel of collectFiles(srcSkillDir)) {
-      const srcPath = path.join(srcSkillDir, innerRel);
-      const destPath = path.join(destSkillDir, innerRel);
-      const label = formatDisplayPath(targetRoot, destPath);
+    const { skillBaseAbs } = resolveSkillBase(targetRoot, opts.skillDir);
+    for (const skillName of listMotherSkills()) {
+      const srcSkillDir = path.join(MOTHER_ROOT, 'skills', skillName);
+      const destSkillDir = path.join(skillBaseAbs, skillName);
+      for (const innerRel of collectFiles(srcSkillDir)) {
+        const srcPath = path.join(srcSkillDir, innerRel);
+        const destPath = path.join(destSkillDir, innerRel);
+        const label = formatDisplayPath(targetRoot, destPath);
 
-      if (!fs.existsSync(destPath)) {
-        plannedWrites.push({ srcPath, destPath, relPosix: label, kind: 'create' });
-        continue;
+        if (!fs.existsSync(destPath)) {
+          plannedWrites.push({ srcPath, destPath, relPosix: label, kind: 'create' });
+          continue;
+        }
+
+        if (filesEqual(srcPath, destPath)) {
+          report.unchanged.push(label);
+          continue;
+        }
+
+        if (!opts.update) {
+          report.skipped.push(label);
+          continue;
+        }
+
+        const dirtyRisk = describeDirtyRisk(dirtyMap, label, srcPath, destPath);
+        if (dirtyRisk && !opts.force) {
+          dirtyConflicts.push(dirtyRisk);
+          continue;
+        }
+
+        plannedWrites.push({ srcPath, destPath, relPosix: label, kind: 'update' });
       }
-
-      if (filesEqual(srcPath, destPath)) {
-        report.unchanged.push(label);
-        continue;
-      }
-
-      if (!opts.update) {
-        report.skipped.push(label);
-        continue;
-      }
-
-      const dirtyRisk = describeDirtyRisk(dirtyMap, label, srcPath, destPath);
-      if (dirtyRisk && !opts.force) {
-        dirtyConflicts.push(dirtyRisk);
-        continue;
-      }
-
-      plannedWrites.push({ srcPath, destPath, relPosix: label, kind: 'update' });
     }
   }
 
@@ -846,6 +875,13 @@ function handleSync(args, { isUpdate }) {
 
   if (report.unchanged.length > 0) {
     console.log(`内容一致无需变更：${report.unchanged.length} 个文件`);
+  }
+
+  const legacyPresent = isUpdate ? findLegacyManagedFiles(targetRoot) : [];
+  if (legacyPresent.length > 0) {
+    console.log(`已退役的旧版母版文件（${legacyPresent.length}，不会自动删除）：`);
+    for (const item of legacyPresent) console.log(`  - ${item}`);
+    console.log('  → 建议手动删除上述已退役文件，并同步清理 docs/README.md（及 AGENTS.md）中的旧链接。');
   }
 
   console.log('');
@@ -987,6 +1023,18 @@ function handleUninstall(args) {
     }
   }
 
+  // 1b. 兼容清理历史版本曾分发的已退役文档（如 docs/workflow/git-workflow.md）
+  for (const legacyRel of LEGACY_MANAGED_FILES) {
+    const destPath = path.join(targetRoot, legacyRel);
+    if (!pathExistsIncludingSymlink(destPath)) continue;
+    const dirtyRisk = describeDirtyRisk(dirtyMap, legacyRel, null, destPath);
+    if (dirtyRisk && !opts.force) {
+      dirtyConflicts.push(dirtyRisk);
+      continue;
+    }
+    plannedDeletes.push({ absPath: destPath, label: legacyRel });
+  }
+
   // 2. 规划清理待合并临时文件与 AGENTS.md
   const pendingAgentsPath = path.join(targetRoot, PENDING_AGENTS_FILE);
   if (pathExistsIncludingSymlink(pendingAgentsPath)) {
@@ -1009,24 +1057,31 @@ function handleUninstall(args) {
     }
   }
 
-  // 3. 规划清理配套 Skill 目录（默认 .airules/skills/airules-setup）
-  const { skillBaseAbs, destSkillDir, displaySkillDir, isInsideTarget } = resolveSkillPaths(targetRoot, opts.skillDir);
-  if (!opts.keepSkill && pathExistsIncludingSymlink(destSkillDir)) {
-    const srcSkillDir = path.join(MOTHER_ROOT, 'skills', SKILL_NAME);
-    const localSkillFiles = fs.lstatSync(destSkillDir).isSymbolicLink() ? [] : collectFiles(destSkillDir);
-    let skillDirty = false;
-    for (const innerRel of localSkillFiles) {
-      const destFile = path.join(destSkillDir, innerRel);
-      const srcFile = path.join(srcSkillDir, innerRel);
-      const relFromTarget = formatDisplayPath(targetRoot, destFile);
-      const dirtyRisk = describeDirtyRisk(dirtyMap, relFromTarget, srcFile, destFile);
-      if (dirtyRisk && !opts.force) {
-        dirtyConflicts.push(dirtyRisk);
-        skillDirty = true;
+  // 3. 规划清理全部配套 Skills 目录（默认 .airules/skills/<skill>/）
+  const { skillBaseAbs, isInsideTarget } = resolveSkillBase(targetRoot, opts.skillDir);
+  if (!opts.keepSkill) {
+    const managedSkills = [...new Set([...listMotherSkills(), ...REQUIRED_SKILLS])];
+    for (const skillName of managedSkills) {
+      const destSkillDir = path.join(skillBaseAbs, skillName);
+      if (!pathExistsIncludingSymlink(destSkillDir)) continue;
+
+      const srcSkillDir = path.join(MOTHER_ROOT, 'skills', skillName);
+      const displaySkillDir = formatDisplayPath(targetRoot, destSkillDir);
+      const localSkillFiles = fs.lstatSync(destSkillDir).isSymbolicLink() ? [] : collectFiles(destSkillDir);
+      let skillDirty = false;
+      for (const innerRel of localSkillFiles) {
+        const destFile = path.join(destSkillDir, innerRel);
+        const srcFile = path.join(srcSkillDir, innerRel);
+        const relFromTarget = formatDisplayPath(targetRoot, destFile);
+        const dirtyRisk = describeDirtyRisk(dirtyMap, relFromTarget, srcFile, destFile);
+        if (dirtyRisk && !opts.force) {
+          dirtyConflicts.push(dirtyRisk);
+          skillDirty = true;
+        }
       }
-    }
-    if (!skillDirty) {
-      plannedDeletes.push({ absPath: destSkillDir, label: `${displaySkillDir}/` });
+      if (!skillDirty) {
+        plannedDeletes.push({ absPath: destSkillDir, label: `${displaySkillDir}/` });
+      }
     }
   }
 
@@ -1210,7 +1265,7 @@ function handleStatus(args) {
   }
 
   const targetRoot = resolveTargetDir(opts.target);
-  const isMother = path.resolve(targetRoot) === MOTHER_ROOT;
+  const isMother = isMotherRepoDir(targetRoot);
   console.log(`目标目录：${targetRoot}${isMother ? '（airules 母版库自身）' : ''}\n`);
 
   // 1. 接入文件与漂移检测
@@ -1257,6 +1312,12 @@ function handleStatus(args) {
     console.log(`  项目已定制并受保护（${customizedProtected.length}）：`);
     for (const f of customizedProtected) console.log(`    - ${f}`);
   }
+  const legacyPresent = !isMother ? findLegacyManagedFiles(targetRoot) : [];
+  if (legacyPresent.length > 0) {
+    console.log(
+      `  已退役旧版文件（${legacyPresent.length}，建议手动删除并清理 docs/README.md 中的旧链接）：${legacyPresent.join(', ')}`,
+    );
+  }
 
   // 2. AGENTS.md 状态
   const agentsPath = path.join(targetRoot, 'AGENTS.md');
@@ -1281,22 +1342,41 @@ function handleStatus(args) {
   const releaseStatus = readFrontmatterStatus(path.join(targetRoot, 'docs/workflow/release-and-deploy.md'));
   console.log(`模板状态：DESIGN.md = ${designStatus} | release-and-deploy.md = ${releaseStatus}`);
 
-  // 4. 配套 Skill 状态
+  // 4. 配套 Skills 状态
   if (!isMother) {
-    const srcSkillFile = path.join(MOTHER_ROOT, 'skills', SKILL_NAME, 'SKILL.md');
-    const { destSkillDir, displaySkillDir } = resolveSkillPaths(targetRoot, opts.skillDir);
-    const localSkillFile = path.join(destSkillDir, 'SKILL.md');
-    let skillState = '未安装';
-    if (fs.existsSync(localSkillFile)) {
-      if (!fs.existsSync(srcSkillFile)) {
-        skillState = `已安装（${displaySkillDir}；警告：母版库源文件缺失，无法对比更新）`;
+    const motherSkills = listMotherSkills();
+    const { skillBaseAbs, displaySkillBase } = resolveSkillBase(targetRoot, opts.skillDir);
+    const installedSkills = [];
+    const missingSkills = [];
+    const outdatedSkills = [];
+
+    for (const skillName of motherSkills) {
+      const srcSkillFile = path.join(MOTHER_ROOT, 'skills', skillName, 'SKILL.md');
+      const localSkillFile = path.join(skillBaseAbs, skillName, 'SKILL.md');
+      if (!fs.existsSync(localSkillFile)) {
+        missingSkills.push(skillName);
       } else {
-        skillState = filesEqual(srcSkillFile, localSkillFile)
-          ? `已安装（${displaySkillDir}）`
-          : `已安装（${displaySkillDir}，有更新可运行 airules update）`;
+        installedSkills.push(skillName);
+        if (fs.existsSync(srcSkillFile) && !filesEqual(srcSkillFile, localSkillFile)) {
+          outdatedSkills.push(skillName);
+        }
       }
     }
-    console.log(`配套 Skill：${skillState}`);
+
+    if (installedSkills.length === 0) {
+      console.log(`配套 Skills：未安装（目标目录：${displaySkillBase}/）`);
+    } else {
+      const extraParts = [];
+      if (missingSkills.length > 0) extraParts.push(`缺失：${missingSkills.join(', ')}`);
+      if (outdatedSkills.length > 0) extraParts.push(`可更新：${outdatedSkills.join(', ')}`);
+      const suffix = extraParts.length > 0 ? `；${extraParts.join('；')}，可运行 airules update` : '';
+      console.log(
+        `配套 Skills：已安装 ${installedSkills.length}/${motherSkills.length}（${displaySkillBase}/：${installedSkills.join(', ')}${suffix}）`,
+      );
+    }
+  } else {
+    const motherSkills = listMotherSkills();
+    console.log(`内置 Skills：${motherSkills.length} 个（${motherSkills.join(', ')}）`);
   }
 
   // 5. Git 分支与钩子状态
@@ -1306,7 +1386,6 @@ function handleStatus(args) {
   } else {
     const branchRes = runGit(['branch', '--show-current'], targetRoot);
     const branch = branchRes.status === 0 ? branchRes.stdout.trim() || '(detached)' : 'unknown';
-    const hasDev = runGit(['show-ref', '--verify', '--quiet', 'refs/heads/dev'], targetRoot).status === 0;
     const hooksRes = runGit(['config', '--local', '--get', 'core.hooksPath'], targetRoot);
     const hooksPath = hooksRes.status === 0 ? hooksRes.stdout.trim() : '';
     const hooksLabel = !hooksPath
@@ -1314,7 +1393,7 @@ function handleStatus(args) {
       : hooksPath === HOOKS_PATH_VALUE
         ? `已启用（${hooksPath}）`
         : `自定义（${hooksPath}）`;
-    console.log(`Git 状态：当前分支 = ${branch} | dev 分支 = ${hasDev ? '存在' : '未创建'} | 钩子 = ${hooksLabel}`);
+    console.log(`Git 状态：当前分支 = ${branch} | 钩子 = ${hooksLabel}`);
   }
 }
 

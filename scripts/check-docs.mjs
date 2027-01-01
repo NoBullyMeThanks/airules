@@ -7,12 +7,12 @@
  *   node scripts/check-docs.mjs --root <目标仓库目录>
  *
  * 校验范围：
- *   - 母版库：扫描根目录 AGENTS.md、README.md 与全部 docs/**\/*.md
- *   - 业务项目：扫描根目录 AGENTS.md、docs/README.md 与规范子目录 docs/{design-rules,specs,workflow}/**\/*.md（不干扰业务项目原有 docs/ 子目录如 release-notes/）
- *   1. 核心结构存在性（AGENTS.md、docs/、docs/README.md）
+ *   - 母版库（检测根目录存在 bin/airules.mjs）：扫描根目录 AGENTS.md、README.md、全部 docs/**\/*.md 与 skills/*\/SKILL.md
+ *   - 业务项目：扫描根目录 AGENTS.md、docs/README.md、规范子目录 docs/{design-rules,specs,workflow}/**\/*.md 与已安装的 .airules/skills/*\/SKILL.md（不干扰业务项目原有 docs/ 子目录）
+ *   1. 核心结构存在性（AGENTS.md、docs/、docs/README.md）与 AGENTS.md 章节/路由表校验
  *   2. Markdown 本地内联链接与图片是否存在，且大小写与磁盘一致
- *   3. 画廊内联脚本中引用的 docs/**\/*.md 路径（仅当根目录存在 DESIGN模板画廊.html 时检查）
- *   4. AGENTS.md 与规范文档对母版库专属文件（DESIGN模板画廊.html、bin/airules.mjs、skills/）零耦合
+ *   3. AGENTS.md 与规范文档对母版库专属文件（bin/airules.mjs、根目录 skills/）零耦合
+ *   4. skills/*\/SKILL.md（或 .airules/skills/*\/SKILL.md）YAML frontmatter 含合法 name 与 description
  *   5. 规范目录内子目录与文件名符合 kebab-case（放行 README.md、DESIGN.md 与 SemVer 版本号 vX.Y.Z.md），且均已在 docs/README.md 登记（零孤儿文档）
  *   6. 含 status frontmatter 的模板文档状态合法；status: locked 时无残留 <...> 占位符
  *   7. DESIGN.md 的中文字体回退链、锁定行数提醒以及 WCAG AA 色彩对比度自动计算
@@ -24,10 +24,13 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const GALLERY = 'DESIGN模板画廊.html';
 const DOCS_REL = 'docs';
 const GOVERNED_SUBDIRS = ['design-rules', 'specs', 'workflow'];
-const MOTHER_ONLY_FILES = [GALLERY, 'bin/airules.mjs', 'skills/airules-setup'];
+const MOTHER_ONLY_PATTERNS = [
+  { label: 'bin/airules.mjs', regex: /\bbin\/airules\.mjs\b/g },
+  { label: 'DESIGN模板画廊.html', regex: /DESIGN模板画廊\.html/g },
+  { label: 'skills/', regex: /(?<!\.airules\/)(?:^|[^a-zA-Z0-9_./-])(?:\.\/)?skills\/[a-z0-9-]+/g },
+];
 const IGNORED_DIRS = new Set([
   '.git',
   'node_modules',
@@ -59,14 +62,14 @@ function parseRootArg(argv) {
 }
 
 const ROOT = parseRootArg(process.argv.slice(2));
-const IS_MOTHER_REPO = fs.existsSync(path.join(ROOT, GALLERY));
+const IS_MOTHER_REPO = fs.existsSync(path.join(ROOT, 'bin', 'airules.mjs'));
 
 const failures = [];
 const warnings = [];
 let markdownFileCount = 0;
 let markdownLinkCount = 0;
-let galleryPathCount = 0;
 let indexedDocCount = 0;
+let skillCheckCount = 0;
 let contrastCheckCount = 0;
 
 function toPosix(value) {
@@ -270,28 +273,168 @@ function checkMarkdown(file) {
   }
 }
 
-function checkGallery() {
-  if (!IS_MOTHER_REPO) return;
-  const file = path.join(ROOT, GALLERY);
-  const html = fs.readFileSync(file, 'utf8');
-  const scriptPattern = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
-  const pathPattern = /docs\/[^\s`'"<>()\\]+\.md/g;
+/** 校验 AGENTS.md 核心章节结构、路由表与技能路径引用（兼容新旧版本标题）。 */
+function checkAgentsStructure() {
+  const rootAgents = path.join(ROOT, 'AGENTS.md');
+  if (!fs.existsSync(rootAgents)) return;
 
-  for (const script of html.matchAll(scriptPattern)) {
-    const scriptStart = script.index + script[0].indexOf('>') + 1;
-    for (const match of script[1].matchAll(pathPattern)) {
-      galleryPathCount += 1;
-      const absolutePath = path.resolve(ROOT, match[0]);
-      const reason = validateTarget(absolutePath);
+  const content = fs.readFileSync(rootAgents, 'utf8');
+  const requiredSections = [
+    { label: '## 一、硬规则', regex: /^##\s+一、硬规则/m },
+    { label: '## 二、按场景路由（文档与技能）', regex: /^##\s+二、按场景(?:文档)?路由/m },
+    { label: '## 三、文档与规则维护', regex: /^##\s+三、文档(?:与规则)?维护/m },
+  ];
+
+  for (const section of requiredSections) {
+    if (!section.regex.test(content)) {
+      failures.push({
+        file: 'AGENTS.md',
+        line: 1,
+        reference: section.label,
+        reason: `AGENTS.md 缺少核心章节「${section.label}」`,
+        fix: '请对照母版 AGENTS.md 保留全局硬规则、按场景路由表与文档维护三段骨架',
+      });
+    }
+  }
+
+  const routeIdx = content.search(/^##\s+二、按场景(?:文档)?路由/m);
+  if (routeIdx !== -1) {
+    const afterRoute = content.slice(routeIdx);
+    const nextSectionOffset = afterRoute.slice(1).search(/^##\s+/m);
+    const routeBlock = nextSectionOffset === -1 ? afterRoute : afterRoute.slice(0, nextSectionOffset + 1);
+    const hasTable = /^\|\s*:?---/m.test(routeBlock);
+    if (!hasTable) {
+      failures.push({
+        file: 'AGENTS.md',
+        line: lineAt(content, routeIdx),
+        reference: '按场景路由表',
+        reason: 'AGENTS.md 的按场景路由章节未检测到 Markdown 路由表格',
+        fix: '请在「按场景路由」章节使用 Markdown 表格声明触发条件与必读文档/技能',
+      });
+    }
+  }
+
+  // 校验 AGENTS.md 中引用的 .airules/skills/<name>/SKILL.md 是否存在
+  const skillRefPattern = /\.airules\/skills\/([a-z0-9-]+)\/SKILL\.md/g;
+  const targetSkillBase = IS_MOTHER_REPO
+    ? path.join(ROOT, 'skills')
+    : path.join(ROOT, '.airules', 'skills');
+
+  if (IS_MOTHER_REPO || fs.existsSync(targetSkillBase)) {
+    for (const match of content.matchAll(skillRefPattern)) {
+      const skillName = match[1];
+      const expectedFile = path.join(targetSkillBase, skillName, 'SKILL.md');
+      const reason = validateTarget(expectedFile);
       if (reason) {
         failures.push({
-          file: GALLERY,
-          line: lineAt(html, scriptStart + match.index),
+          file: 'AGENTS.md',
+          line: lineAt(content, match.index),
           reference: match[0],
-          reason,
-          fix: '检查画廊内联脚本引用的规范文档路径是否与 docs/ 下实际文件一致',
+          reason: `路由中引用的技能文件不可用：${reason}`,
+          fix: IS_MOTHER_REPO
+            ? `请确认母版库中存在 skills/${skillName}/SKILL.md`
+            : '请运行 `airules update` 补齐缺失的配套 Skills',
         });
       }
+    }
+  }
+}
+
+/** 校验 skills/*\/SKILL.md（母版）或 .airules/skills/*\/SKILL.md（业务项目已安装时）的 YAML frontmatter。 */
+function checkSkills() {
+  const skillsRoot = IS_MOTHER_REPO
+    ? path.join(ROOT, 'skills')
+    : path.join(ROOT, '.airules', 'skills');
+
+  if (!fs.existsSync(skillsRoot)) {
+    if (IS_MOTHER_REPO) {
+      failures.push({
+        file: 'skills/',
+        line: 1,
+        reference: 'skills/',
+        reason: '母版库缺少 skills/ 目录',
+        fix: '请恢复 skills/ 目录及内置 Skill 定义文件',
+      });
+    }
+    return;
+  }
+
+  const dirs = fs
+    .readdirSync(skillsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  if (IS_MOTHER_REPO && dirs.length === 0) {
+    failures.push({
+      file: 'skills/',
+      line: 1,
+      reference: 'skills/',
+      reason: '母版库 skills/ 目录下未发现任何 Skill 子目录',
+      fix: '请在 skills/<skill-name>/ 下提供 SKILL.md',
+    });
+    return;
+  }
+
+  for (const dir of dirs) {
+    const skillDir = path.join(skillsRoot, dir.name);
+    const skillFile = path.join(skillDir, 'SKILL.md');
+    const relSkillFile = rel(skillFile);
+
+    if (!fs.existsSync(skillFile)) {
+      failures.push({
+        file: rel(skillDir),
+        line: 1,
+        reference: `${rel(skillDir)}/SKILL.md`,
+        reason: `Skill 目录 "${dir.name}" 缺少 SKILL.md`,
+        fix: `请在 ${rel(skillDir)}/ 下补充含 name 与 description frontmatter 的 SKILL.md`,
+      });
+      continue;
+    }
+
+    skillCheckCount += 1;
+    const content = fs.readFileSync(skillFile, 'utf8');
+    const fm = parseFrontmatter(content);
+
+    if (!fm) {
+      failures.push({
+        file: relSkillFile,
+        line: 1,
+        reference: 'frontmatter',
+        reason: 'SKILL.md 缺少顶部 YAML frontmatter（--- ... ---）',
+        fix: '请在文件顶部添加包含 name 和 description 字段的 YAML frontmatter',
+      });
+      continue;
+    }
+
+    const nameVal = fm.data?.name?.value?.trim() ?? '';
+    const descVal = fm.data?.description?.value?.trim() ?? '';
+
+    if (!nameVal) {
+      failures.push({
+        file: relSkillFile,
+        line: fm.data?.name?.line ?? 1,
+        reference: 'name',
+        reason: 'SKILL.md frontmatter 缺少非空 name 字段',
+        fix: `请在 frontmatter 中设置 name: ${dir.name}`,
+      });
+    } else if (nameVal !== dir.name) {
+      failures.push({
+        file: relSkillFile,
+        line: fm.data.name.line,
+        reference: `name: ${nameVal}`,
+        reason: `SKILL.md 的 name（"${nameVal}"）与所在目录名（"${dir.name}"）不一致`,
+        fix: `请将 frontmatter 中的 name 与目录名保持一致（"${dir.name}"）`,
+      });
+    }
+
+    if (!descVal) {
+      failures.push({
+        file: relSkillFile,
+        line: fm.data?.description?.line ?? 1,
+        reference: 'description',
+        reason: 'SKILL.md frontmatter 缺少非空 description 字段',
+        fix: '请在 frontmatter 中补充清晰的 description（说明用途与触发时机）',
+      });
     }
   }
 }
@@ -379,15 +522,16 @@ function checkZeroCoupling(markdownFiles) {
     const r = rel(file);
     if (r !== 'AGENTS.md' && !r.startsWith(`${DOCS_REL}/`)) continue;
     const content = fs.readFileSync(file, 'utf8');
-    for (const forbidden of MOTHER_ONLY_FILES) {
-      const idx = content.indexOf(forbidden);
-      if (idx !== -1) {
+    for (const { label, regex } of MOTHER_ONLY_PATTERNS) {
+      regex.lastIndex = 0;
+      const match = regex.exec(content);
+      if (match) {
         failures.push({
           file: r,
-          line: lineAt(content, idx),
-          reference: forbidden,
-          reason: 'AGENTS.md 与 docs/ 不得耦合母版库专属文件（避免复制到业务项目出现死链）',
-          fix: `请移除此处对 "${forbidden}" 的引用，母版库专属说明应只写在根目录 README.md`,
+          line: lineAt(content, match.index),
+          reference: match[0].trim(),
+          reason: `AGENTS.md 与 docs/ 不得耦合母版库专属路径 "${label}"（避免复制到业务项目出现死链）`,
+          fix: `请移除此处对 "${label}" 的引用（业务项目 Skill 路径应写 .airules/skills/...），母版库专属说明应只写在根目录 README.md`,
         });
       }
     }
@@ -461,7 +605,7 @@ function checkDocsGovernance() {
   }
 }
 
-/** 解析顶部 YAML frontmatter（仅处理简单 key: value 键值对）。 */
+/** 解析顶部 YAML frontmatter（支持简单 key: value 及多行块标量 > / >- / | / |-）。 */
 function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return null;
@@ -474,6 +618,18 @@ function parseFrontmatter(content) {
     if (!kv) continue;
     const key = kv[1];
     let val = kv[2].trim();
+
+    if (/^[>|][+-]?$/.test(val)) {
+      const blockLines = [];
+      let j = i + 1;
+      while (j < lines.length && (/^\s+/.test(lines[j]) || lines[j].trim() === '')) {
+        if (lines[j].trim() !== '') blockLines.push(lines[j].trim());
+        j += 1;
+      }
+      data[key] = { value: blockLines.join(' ').trim(), line: i + 2 };
+      i = j - 1;
+      continue;
+    }
 
     if (val.startsWith('"') || val.startsWith("'")) {
       const quote = val[0];
@@ -825,8 +981,9 @@ function checkTemplatesAndOnboarding(markdownFiles) {
 
 const allMarkdownFiles = collectScopedMarkdown();
 checkRequiredStructure();
+checkAgentsStructure();
+checkSkills();
 for (const file of allMarkdownFiles) checkMarkdown(file);
-checkGallery();
 checkZeroCoupling(allMarkdownFiles);
 checkDocsGovernance();
 checkTemplatesAndOnboarding(allMarkdownFiles);
@@ -847,7 +1004,7 @@ const summaryParts = [
   `${DOCS_REL} 登记文档 ${indexedDocCount} 份`,
   `WCAG 对比度组合 ${contrastCheckCount} 组`,
 ];
-if (IS_MOTHER_REPO) summaryParts.push(`画廊文档路径 ${galleryPathCount} 个`);
+if (skillCheckCount > 0 || IS_MOTHER_REPO) summaryParts.push(`Skill 定义 ${skillCheckCount} 份`);
 if (warnings.length > 0) summaryParts.push(`警告 ${warnings.length} 条`);
 
 if (failures.length > 0) {

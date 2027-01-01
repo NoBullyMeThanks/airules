@@ -10,7 +10,7 @@ ui_components: "<基础 UI 组件目录，如 src/components/ui/；未建立填 
 
 # 项目视觉设计系统参数表 (DESIGN.md)
 
-> 通用审美、交互五态、异常态与可读性底线见 [01-core-ui-rules.md](./01-core-ui-rules.md)；本文档**只声明本项目专属 Token 与组件规格**。未锁定时停机确认见 [AGENTS.md](../../AGENTS.md) 硬规则第 3 条。接入与维护遵守 3 条约定：
+> 通用审美、交互五态、异常态与可读性底线见 [01-core-ui-rules.md](./01-core-ui-rules.md)；本文档**只声明本项目专属 Token 与组件规格**。未锁定时停机确认见 [AGENTS.md](../../AGENTS.md) 硬规则第 1 条。接入与维护遵守 3 条约定：
 > 1. **裁剪至 100–200 行**：复用外部 `DESIGN.md` 时剥离原品牌名与营销文案，单色模式删去未用列；用于桌面/中后台时按 [02-desktop-app-rules.md](./02-desktop-app-rules.md) 或 `01` 紧凑档位收紧大留白与大字号；
 > 2. **补齐中文回退**：无衬线栈在 `sans-serif` 前含 `"PingFang SC", "Microsoft YaHei"`（衬线栈在 `serif` 前含 `"Songti SC", "Noto Serif SC"`）；
 > 3. **代码 Token 单一事实源**：建立 `token_source` 后，变量名与最终取值以代码为准，改变量须同步回写本文档。
