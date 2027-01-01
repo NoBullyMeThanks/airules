@@ -40,7 +40,8 @@ ui_components: "<基础 UI 组件目录，如 src/components/ui/；未建立填 
 | `--color-ink-secondary` | `<#4B5563>` | `<#A5AEBC>` | 常规正文、表单标签 |
 | `--color-ink-muted` | `<#5B6472>` | `<#8B94A2>` | 辅助说明、占位符、时间戳（≥ 4.5:1） |
 | `--color-border-subtle` | `<rgba(17,24,39,0.08)>` | `<rgba(255,255,255,0.08)>` | 结构微边框与分割线（暗色 6%–12% 白） |
-| `--color-border-strong` | `<rgba(17,24,39,0.48)>` | `<rgba(255,255,255,0.36)>` | 输入框边界、悬停描边（≥ 3:1） |
+| `--color-border-control` | `<rgba(17,24,39,0.14)>` | `<rgba(255,255,255,0.14)>` | 输入框、下拉与次级按钮常态细边框（浅色可辅以极轻投影或微底色差） |
+| `--color-border-strong` | `<rgba(17,24,39,0.48)>` | `<rgba(255,255,255,0.36)>` | 控件悬停描边、高对比强调边界（≥ 3:1） |
 
 ### 2.3 品牌强调色与语义状态色
 
@@ -82,9 +83,9 @@ ui_components: "<基础 UI 组件目录，如 src/components/ui/；未建立填 
 
 ## 5. 组件规格与选型
 
-- **按钮**：`Primary`（实心 `--color-primary` + `--color-on-primary`）、`Secondary`（表面底 + `1px` `--color-border-strong`）、`Ghost`（透明底、悬停 `--color-surface-2`）；高度 `<Web 36–40px | 桌面 28–32px>`。
-- **输入框与卡片**：输入框 `--radius-sm`、聚焦 `--color-primary` + `--color-focus-ring`、错误 `--color-danger` + 内联说明；卡片内边距 `<Web 16–24px | 桌面 12–16px>`。
-- **选中态与图标**：全局统一选中高亮语言 `<底色高亮 / 左侧强调条 / 主色文字>`；唯一指定图标库 `<Lucide / Heroicons / Phosphor>`，统一线宽 `<1.5px>`。
+- **按钮**：`Primary`（实心 `--color-primary` + `--color-on-primary`，非必选项，设置页等即时生效视图不硬凑）、`Secondary`（表面底 + `1px` `--color-border-control`，悬停切 `--color-border-strong`）、`Ghost`（透明底、悬停 `--color-surface-2`）；高度 `<Web 36–40px | 桌面 28–32px>`。
+- **输入框与卡片**：输入框与自定义下拉采用 `--radius-sm` + `1px` `--color-border-control`（浅色可辅以微投影或微底色差，避免裸露原生粗框与默认箭头）、聚焦 `--color-primary` + `--color-focus-ring`、错误 `--color-danger` + 内联说明；卡片内边距 `<Web 16–24px | 桌面 12–16px>`。
+- **选中态与图标**：全局统一选中高亮语言 `<中性微底色 / 左侧细强调条 / 主色文字>`；唯一指定图标库 `<Lucide / Heroicons / Phosphor>`，统一线宽 `<1.5px>`。
 
 ## 6. 项目风格护栏 (Do's & Don'ts)
 
