@@ -20,8 +20,8 @@ project: "<项目名称>"
 
 | 阶段 | 命令 | 说明 |
 | :--- | :--- | :--- |
-| 推送前快速门禁（可选 `airules:gate`） | `<例如：pnpm typecheck && pnpm lint>` | 写入 `package.json` 的 `scripts["airules:gate"]` 可由 `pre-push` 自动触发 |
-| 发版前全量门禁 | `<例如：pnpm typecheck；pnpm test；pnpm build>` | 类型检查 + 测试 + 生产构建（Windows PowerShell 5.1 逐行或用 `;` 执行） |
+| 推送前快速门禁（可选 `airules:gate`） | `<例如：pnpm run airules:gate>` | 在 `package.json` 的 `scripts` 中定义（如 `"airules:gate": "pnpm typecheck && pnpm lint"`），`pre-push` 自动触发 |
+| 发版前全量门禁 | `<例如：pnpm run release:gate>` | 在 `package.json` 的 `scripts` 中定义（如 `"release:gate": "pnpm typecheck && pnpm test && pnpm build"`），由包管理器处理 `&&` 短路，切勿在 PowerShell 5.1 中用 `;` 拼接（前序失败不会中止） |
 
 ### 2.2 版本声明文件清单
 
@@ -55,12 +55,13 @@ project: "<项目名称>"
 
 ### 4.2 [可选] Electron 桌面客户端打包与签名
 
-- **打包命令（显式指向真实更新源，禁止占位 URL）**：
+- **打包命令（显式指向真实更新源，禁止占位 URL；macOS 与 Windows 须在对应平台或 CI 矩阵分别构建）**：
   ```powershell
-  <例如：pnpm build && electron-builder --win --mac --publish never>
+  # 建议在 package.json 的 scripts 中组合 build 与 electron-builder，终端直接调用脚本（避免 PowerShell 5.1 的 && 兼容问题）
+  <例如：pnpm run dist:win>
   ```
 - **代码签名与公证核对**：
-  - **macOS**：确认 `APPLE_ID` / `APPLE_TEAM_ID` / `CSC_LINK` 等环境变量已就绪，产物通过 `codesign --verify` 与 Apple 公证（Notarization），避免 Gatekeeper 拦截；
+  - **macOS**：确认 `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` / `CSC_LINK` 等环境变量已就绪，产物通过 `codesign --verify` 与 Apple 公证（Notarization），避免 Gatekeeper 拦截；
   - **Windows**：确认证书有效且时间戳服务器可达，避免 SmartScreen 阻断（若暂不签名，在 Release 说明中明确标注）。
 - **自动更新顺序红线**：**先上传安装包、差量包与 `latest.yml` / `latest-mac.yml` 并验证公网可下载，再切换线上更新指针或公开 Release**。
 

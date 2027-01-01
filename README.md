@@ -1,22 +1,9 @@
 # 个人轻量 AI 规范与护栏工具包（airules）
 
-面向个人 **Web 应用** 与 **桌面客户端（Electron / Tauri）** 开发的轻量 AI 规范与工程护栏母版库。砍掉团队级 GitFlow 仪式，聚焦「**薄入口路由 + 个人审美品味 + 确定性 CLI 分发 + 3 个执行闭环 Skill + 模板冷启动锁定 + 零仪式真翻车拦截钩子**」。
+面向个人 **Web 应用** 与 **桌面客户端（Electron / Tauri）** 开发的轻量 AI 规范与零依赖工程护栏母版库。通过薄入口路由、3 个执行闭环 Skill、冷启动模板门禁与只拦真翻车的 Git 钩子，让 AI 写出的界面克制统一、改动自带运行实证。
 
-> 所有命令默认**仅在当前执行目录生效**，不向本机全局安装规范文档或 Skill；`init` 不覆盖已有文件，`update` / `uninstall` 内置 Git 未提交修改保护，并自动保护原有 `AGENTS.md`、自定义 `docs/README.md` 以及已锁定或已填写的模板文档（需强制覆写/删除时显式加 `--force`）。
-
-## 仓库内容与分发边界
-
-| 路径 | 角色 | 接入业务项目时 |
-| :--- | :--- | :--- |
-| [AGENTS.md](./AGENTS.md) | 项目总入口（4 条全局硬规则 + 文档/技能按场景路由表） | **复制**到根目录并替换顶部简介（目标已有时生成 `AGENTS.airules.md` 供无损合并） |
-| [docs/](./docs/README.md) | 规范文档目录（`design-rules/`、`specs/`、`workflow/`） | **完整复制**到 `docs/`，按需锁定模板与选配静态护栏 |
-| [scripts/check-docs.mjs](./scripts/check-docs.mjs) | 零依赖文档与 Skill 体检脚本（结构、链接、命名、Skill frontmatter、占位符、WCAG AA） | **随 `init` 自动复制** |
-| `scripts/git-hooks/` | 零依赖个人守护钩子（敏感文件、>2 MB 大文件、未锁 `DESIGN.md` 拦 UI、禁强推主干、禁删改 `v*` Tag、推 Tag 校验 `release-and-deploy.md`、可选 `airules:gate`；**不强卡分支名与提交前缀**） | **随 `init --hooks` 自动复制并启用** |
-| [skills/airules-setup/SKILL.md](./skills/airules-setup/SKILL.md) | 接入 / 升级 / 卸载 / `AGENTS.md` 无损合并与冷启动引导 Skill | **随 `init` 自动复制**到 `.airules/skills/airules-setup/` |
-| [skills/airules-verify/SKILL.md](./skills/airules-verify/SKILL.md) | Web / 桌面端静态门禁 + 真机/浏览器运行时实证验收 Skill | **随 `init` 自动复制**到 `.airules/skills/airules-verify/` |
-| [skills/airules-review/SKILL.md](./skills/airules-review/SKILL.md) | 提交前 Diff 去水自审（Unslop）、边界合规与规则沉淀 Skill | **随 `init` 自动复制**到 `.airules/skills/airules-review/` |
-| [bin/airules.mjs](./bin/airules.mjs) + [package.json](./package.json) | 零依赖 CLI（`init` / `update` / `uninstall` / `status` / `check` / `help`） | **留在母版库本地**，不复制到业务项目 |
-| `README.md`（本文件） | 母版库说明与使用指南 | **不复制** |
+- **环境要求**：Node.js `>= 18`、Git（Windows 使用 Git for Windows 自带 Shell 执行钩子）。
+- **作用域与安全保护**：所有命令默认**仅在当前执行目录生效**，不向本机全局安装规范文档或 Skill；`init` 不覆盖已有文件，`update` / `uninstall` 内置 Git 未提交修改保护，并自动保护原有 `AGENTS.md`、自定义 `docs/README.md` 以及已锁定、已关闭（`disabled`）或已填写的模板文档（需强制覆写/删除时显式加 `--force`）。
 
 ## 注册 `airules` 短命令入口
 
@@ -55,18 +42,24 @@ airules help
 airules help uninstall
 ```
 
-> **兼容其他 AI 工具 Skill 目录**：若所用 AI 工具仅扫描 `.agents/skills` 等其他目录，可在 `init` / `update` / `status` / `uninstall` 时加 `--skill-dir .agents/skills`；不需要安装 Skills 时加 `--no-skill`。
+### 默认技能目录与手动触发说明
+
+`airules init` 默认直接将 3 个配套 Skills 写入当前项目内的 `.agents/skills/`（严格一级目录 `<skill-name>/SKILL.md`，绝不写入 `~/.agents/skills/` 或任何全局目录，也不创建跨工具软链）：
+
+- **主流工具开箱识别**：dsh / Antigravity / Codex / Cursor 等工具会直接将 `.agents/skills/` 下的技能识别为 `/` 命令（或 Codex `$` 命令），**日常无需传 `--skill-dir` 参数**（`--skill-dir` 仅在极特殊目录需求下作为可选参数保留；不需要 Skills 时可加 `--no-skill`）。
+- **全部 3 个技能锁定手动触发**：`airules-setup`、`airules-verify`、`airules-review` 均声明 `disable-model-invocation: true`，仅在你手动输入 `/airules-setup`、`/airules-verify` 或 `/airules-review` 时执行，防止模型自行触发。
 
 ## 接入后的业务项目初始化
 
 1. **补全入口**：替换目标项目 `AGENTS.md` 顶部简介注释（若原有 `AGENTS.md` 已存在，将生成的 `AGENTS.airules.md` 合并进 `AGENTS.md` 后删除）。
-2. **锁定视觉主题（[DESIGN.md](./docs/design-rules/DESIGN.md)）**：首次做正式 UI 前，与 AI 对齐视觉参数、标明 `token_source` 并改为 `status: locked`（启用 `--hooks` 后，未锁定时提交 UI 源码将被 `pre-commit` 自动提醒拦截，早期空壳脚手架可用 `AIRULES_ALLOW_TEMPLATE_UI=1` 临时放行）。
+2. **锁定视觉主题（[DESIGN.md](./docs/design-rules/DESIGN.md)）**：首次做正式 UI 前，与 AI 对齐视觉参数、标明 `token_source` 并改为 `status: locked`（启用 `--hooks` 后，未锁定时**新增** UI 源码将被 `pre-commit` 拦截，已有老项目修改既有 UI 放行；纯后端/非 UI 项目可设为 `status: disabled` 关闭拦截，早期空壳脚手架可用 `AIRULES_ALLOW_TEMPLATE_UI=1` 临时放行）。
 3. **选配推送门禁与静态护栏**：按 [automated-guardrails.md](./docs/workflow/automated-guardrails.md) 复制适合技术栈的 ESLint / Stylelint 规则；如需推主干或发版 Tag 前自动跑快速门禁，在项目 `package.json` 添加 `"airules:gate"` 脚本即可由 `pre-push` 自动触发。
-4. **锁定发布配置（[release-and-deploy.md](./docs/workflow/release-and-deploy.md)）**：首次正式发版前，填写构建/打包/签名命令与回退清单，再改为 `status: locked`（未锁定时推送 `v*` Tag 将被 `pre-push` 拦截）。
+4. **锁定发布配置（[release-and-deploy.md](./docs/workflow/release-and-deploy.md)）**：首次正式发版前，填写构建/打包/签名命令与回退清单，再改为 `status: locked`（未锁定时推送 `v<数字>*` Tag 将被 `pre-push` 拦截）。
 5. **一键体检验收**：运行 `airules check`（或 `node scripts/check-docs.mjs`）确认 0 错误。
 
-## 本母版库维护约定
+## 母版库维护者 / AI 须知
 
-- 建议在母版库本地运行 `git config core.hooksPath scripts/git-hooks`，改动规范文档或 `skills/` 时自动触发体检。
-- 新增文档放入 `docs/` 子目录并登记于 [docs/README.md](./docs/README.md)；保持 `AGENTS.md` 与 `docs/` 对母版库专属路径（`bin/airules.mjs`、根目录 `skills/`）零耦合。
-- 提交前确保 `npm run check`（即 `node scripts/check-docs.mjs`）与 `node bin/airules.mjs check` 均 0 错误通过。
+- **本仓库是分发母版源，不是业务项目**：严禁在本仓库中替换 `AGENTS.md` 顶部占位注释、填写 `<...>` 占位符，或将 `DESIGN.md` / `release-and-deploy.md` 改为 `status: locked`。
+- **Skill 源文件位置**：本仓库的 3 个 Skill 源文件位于根目录 `skills/`（而非业务项目的 `.agents/skills/`）；保持 `AGENTS.md` 与 `docs/` 对母版专属路径（`bin/airules.mjs`、根目录 `skills/`）零耦合。
+- **本地体检与钩子**：建议运行 `git config core.hooksPath scripts/git-hooks`；提交前确保 `npm run check`（`node scripts/check-docs.mjs`）与 `node bin/airules.mjs check` 均 0 错误通过。
+- **新增规范文档**：归入 `docs/` 对应子目录并登记于 [docs/README.md](./docs/README.md)。

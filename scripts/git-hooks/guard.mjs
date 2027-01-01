@@ -6,9 +6,9 @@
  *   git config core.hooksPath scripts/git-hooks
  *
  * 守护底线（零流程仪式，只拦真翻车）：
- *   - pre-commit：拦截敏感密钥文件、拦截超大文件（默认 >2MB）、UI 源码改动时拦截未锁定的 DESIGN.md、规范文档改动时自动运行 scripts/check-docs.mjs
+ *   - pre-commit：拦截敏感密钥文件与新增行中的高置信度硬编码密钥、拦截超大文件（默认 >2MB）、新增 UI 源码时拦截未锁定的 DESIGN.md（status: disabled 放行）、规范文档或 Skill 改动时自动运行 scripts/check-docs.mjs
  *   - commit-msg：仅校验提交信息非空（不再强制 Conventional Commits）
- *   - pre-push  ：禁止删除或强推 main/master、禁止删改已发布 v* Tag、推送 v* Tag 时校验 release-and-deploy.md 已锁定、按需执行 package.json 中的 airules:gate
+ *   - pre-push  ：禁止删除或强推 main/master、禁止删改已发布 v<数字>* Tag、推送 v<数字>* Tag 时校验 release-and-deploy.md 已锁定、按需执行 package.json 中的 airules:gate
  */
 
 import { spawnSync } from 'node:child_process';
@@ -23,6 +23,20 @@ const ZERO_SHA = '0000000000000000000000000000000000000000';
 const PROTECTED_BRANCH_REFS = new Set(['refs/heads/main', 'refs/heads/master']);
 const SAFE_ENV_NAMES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist']);
 const UI_SOURCE_RE = /\.(tsx|jsx|vue|svelte|css|scss|less|html)$/i;
+const UI_NON_PROD_RE = /\.(?:test|spec|stories)\.[^./]+$/i;
+const RELEASE_TAG_RE = /^refs\/tags\/v\d/;
+const SECRET_CONTENT_RULES = [
+  { name: 'API Secret Key (sk-)', regex: /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/ },
+  {
+    name: 'GitHub Personal Access Token',
+    regex: /(?<![A-Za-z0-9_])(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,})/,
+  },
+  { name: 'AWS Access Key ID (AKIA)', regex: /(?<![A-Za-z0-9_])AKIA[0-9A-Z]{16}\b/ },
+  {
+    name: 'Private Key Block',
+    regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/,
+  },
+];
 
 const parsedMaxMb = Number.parseFloat(process.env.AIRULES_MAX_FILE_MB ?? '2');
 const MAX_FILE_MB = Number.isFinite(parsedMaxMb) && parsedMaxMb > 0 ? parsedMaxMb : 2;
@@ -35,11 +49,12 @@ function fail(title, details = []) {
   process.exit(1);
 }
 
-function runGit(args, cwd) {
+function runGit(args, cwd, extraOptions = {}) {
   return spawnSync('git', args, {
     cwd,
     encoding: 'utf8',
     windowsHide: true,
+    ...extraOptions,
   });
 }
 
@@ -79,25 +94,90 @@ function getStagedBlobSize(normalizedPath, repoRoot) {
   return Number.isFinite(size) ? size : null;
 }
 
-function hasTemplateStatus(filePath) {
-  if (!fs.existsSync(filePath)) return false;
+function readTemplateStatus(filePath) {
+  if (!fs.existsSync(filePath)) return null;
   try {
     const head = fs.readFileSync(filePath, 'utf8').split(/\r?\n/).slice(0, 25).join('\n');
-    return /^status:\s*template\b/mi.test(head);
+    const match = head.match(/^status:\s*([a-z]+)\b/mi);
+    return match ? match[1].toLowerCase() : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 function isUiSourceFile(normalizedPath) {
   if (
     normalizedPath.startsWith('docs/') ||
-    normalizedPath.startsWith('.airules/') ||
-    normalizedPath.includes('/__snapshots__/')
+    normalizedPath.startsWith('.agents/') ||
+    /(?:^|\/)__(?:snapshots|fixtures)__\//.test(normalizedPath) ||
+    UI_NON_PROD_RE.test(normalizedPath)
   ) {
     return false;
   }
   return UI_SOURCE_RE.test(normalizedPath);
+}
+
+/** 扫描暂存区文本新增行中的高置信度硬编码密钥（仅报文件名、行号与规则名，绝不打印明文）。 */
+function scanStagedSecrets(repoRoot, isMotherRepo) {
+  if (process.env.AIRULES_SKIP_SECRET_SCAN === '1') return [];
+
+  const diffRes = runGit(
+    ['-c', 'core.quotepath=false', 'diff', '--cached', '--unified=0', '--no-color', '--diff-filter=ACMR'],
+    repoRoot,
+    { maxBuffer: 20 * 1024 * 1024 }
+  );
+  if (diffRes.status !== 0 || !diffRes.stdout) return [];
+
+  const hits = [];
+  let currentFile = null;
+  let currentLine = 0;
+  let skipFile = false;
+
+  for (const rawLine of diffRes.stdout.split(/\r?\n/)) {
+    if (rawLine.startsWith('diff --git ')) {
+      currentFile = null;
+      currentLine = 0;
+      skipFile = false;
+      continue;
+    }
+    if (rawLine.startsWith('Binary files ') || rawLine.startsWith('GIT binary patch')) {
+      skipFile = true;
+      continue;
+    }
+    if (rawLine.startsWith('+++ ')) {
+      if (rawLine === '+++ /dev/null') {
+        skipFile = true;
+        continue;
+      }
+      const normalized = rawLine
+        .slice(4)
+        .replace(/^b\//, '')
+        .replaceAll('\\', '/');
+      currentFile = normalized;
+      skipFile =
+        isMotherRepo &&
+        (normalized === 'scripts/git-hooks/guard.mjs' || normalized.startsWith('docs/'));
+      continue;
+    }
+    if (skipFile || !currentFile) continue;
+
+    if (rawLine.startsWith('@@ ')) {
+      const hunk = rawLine.match(/\+(\d+)(?:,\d+)?\s@@/);
+      currentLine = hunk ? Number.parseInt(hunk[1], 10) : 0;
+      continue;
+    }
+    if (rawLine.startsWith('+') && !rawLine.startsWith('+++')) {
+      const contentLine = rawLine.slice(1);
+      for (const rule of SECRET_CONTENT_RULES) {
+        if (rule.regex.test(contentLine)) {
+          hits.push(`${currentFile}:${currentLine || '?'}（命中规则：${rule.name}）`);
+        }
+      }
+      currentLine += 1;
+    }
+  }
+
+  return hits;
 }
 
 function detectPackageManager(repoRoot) {
@@ -157,7 +237,6 @@ function handlePreCommit() {
 
   const sensitiveHits = [];
   const oversizedHits = [];
-  const touchedUiFiles = [];
 
   for (const file of stagedAdded) {
     const normalized = file.replaceAll('\\', '/');
@@ -169,10 +248,6 @@ function handlePreCommit() {
     if (size !== null && size > MAX_FILE_BYTES) {
       const mb = (size / (1024 * 1024)).toFixed(2);
       oversizedHits.push(`${normalized}（${mb} MB > 阈值 ${MAX_FILE_MB} MB）`);
-    }
-
-    if (isUiSourceFile(normalized)) {
-      touchedUiFiles.push(normalized);
     }
   }
 
@@ -191,18 +266,39 @@ function handlePreCommit() {
     ]);
   }
 
-  // 2. 业务项目首次 UI 开发前拦截未锁定的 DESIGN.md
+  // 1b. 暂存区文本新增行的高置信度密钥扫描（仅报位置与规则，不打印密钥明文）
+  const secretContentHits = scanStagedSecrets(repoRoot, isMotherRepo);
+  if (secretContentHits.length > 0) {
+    fail('暂存区新增内容疑似包含硬编码密钥，已中止提交', [
+      ...secretContentHits,
+      '请改为通过环境变量或本地未跟踪配置文件读取，切勿将真实密钥写入仓库。',
+      '如确为测试假数据且无法改写格式，可临时设置 AIRULES_SKIP_SECRET_SCAN=1 放行。',
+    ]);
+  }
+
+  // 2. 业务项目新增 UI 源码时拦截未锁定的 DESIGN.md（放行存量老项目修改与 status: disabled 纯非 UI 项目）
+  const stagedNewRes = runGit(['diff', '--cached', '--name-only', '--diff-filter=A', '-z'], repoRoot);
+  const addedUiFiles =
+    stagedNewRes.status === 0
+      ? stagedNewRes.stdout
+          .split('\0')
+          .filter(Boolean)
+          .map((file) => file.replaceAll('\\', '/'))
+          .filter(isUiSourceFile)
+      : [];
+
   if (
     !isMotherRepo &&
-    touchedUiFiles.length > 0 &&
+    addedUiFiles.length > 0 &&
     process.env.AIRULES_ALLOW_TEMPLATE_UI !== '1'
   ) {
     const designDocPath = path.join(repoRoot, 'docs', 'design-rules', 'DESIGN.md');
-    if (hasTemplateStatus(designDocPath)) {
-      fail('检测到 UI 源码改动，但 docs/design-rules/DESIGN.md 仍为未锁定模板（status: template）', [
-        `本次涉及 UI 文件（最多展示 5 个）：${touchedUiFiles.slice(0, 5).join(', ')}`,
+    const designStatus = readTemplateStatus(designDocPath);
+    if (designStatus === 'template') {
+      fail('检测到新增 UI 源码文件，但 docs/design-rules/DESIGN.md 仍为未锁定模板（status: template）', [
+        `本次新增 UI 文件（最多展示 5 个）：${addedUiFiles.slice(0, 5).join(', ')}`,
         '请先与用户确认视觉主题并初始化 docs/design-rules/DESIGN.md，确认后再将 status 改为 locked。',
-        '若仅为早期空壳脚手架初始化，可临时使用 AIRULES_ALLOW_TEMPLATE_UI=1 git commit ... 放行。',
+        '若为纯后端/非 UI 项目，可将 DESIGN.md 顶部改为 status: disabled；早期空壳脚手架可临时使用 AIRULES_ALLOW_TEMPLATE_UI=1 放行。',
       ]);
     }
   }
@@ -223,7 +319,8 @@ function handlePreCommit() {
       normalized === 'docs/README.md' ||
       normalized === 'scripts/check-docs.mjs' ||
       normalized.startsWith('skills/') ||
-      normalized.startsWith('.airules/skills/')
+      normalized.startsWith('.agents/skills/') ||
+      /(?:^|\/)skills\/[^/]+\/SKILL\.md$/i.test(normalized)
     ) {
       return true;
     }
@@ -311,8 +408,8 @@ function handlePrePush() {
       shouldRunGate = true;
     }
 
-    // 3. 保护已发布版本 Tag，并在推送新版本 Tag 时校验发版文档锁定状态
-    if (remoteRef.startsWith('refs/tags/v')) {
+    // 3. 保护已发布版本 Tag（仅匹配 v<数字> 开头，避免误伤 vendor-* 等非版本标签），并在推送新版本 Tag 时校验发版文档锁定状态
+    if (RELEASE_TAG_RE.test(remoteRef)) {
       if (localSha === ZERO_SHA) {
         fail(`严禁删除已发布的版本 Tag：${remoteRef}`, [
           '线上发现问题请直接递增新版本号发版，不要删除旧 Tag。',
@@ -324,7 +421,7 @@ function handlePrePush() {
 
       if (!isMotherRepo && process.env.AIRULES_ALLOW_TEMPLATE_RELEASE !== '1') {
         const releaseDocPath = path.join(repoRoot, 'docs', 'workflow', 'release-and-deploy.md');
-        if (hasTemplateStatus(releaseDocPath)) {
+        if (readTemplateStatus(releaseDocPath) === 'template') {
           fail(
             `准备推送发版标签 ${remoteRef}，但 docs/workflow/release-and-deploy.md 仍为 status: template`,
             [
